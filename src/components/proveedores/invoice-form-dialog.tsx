@@ -36,6 +36,7 @@ import { addDays, format, parseISO } from "date-fns";
 interface InvoiceFormDialogProps {
   isOpen: boolean;
   onClose: () => void;
+  onSaved?: () => void;
   suppliers: Supplier[];
   invoiceToEdit?: PurchaseInvoice | null;
   onOpenNewSupplierModal: () => void;
@@ -44,6 +45,7 @@ interface InvoiceFormDialogProps {
 export function InvoiceFormDialog({
   isOpen,
   onClose,
+  onSaved,
   suppliers,
   invoiceToEdit,
   onOpenNewSupplierModal,
@@ -259,6 +261,7 @@ export function InvoiceFormDialog({
         });
       }
 
+      onSaved?.();
       onClose();
     } catch (err: any) {
       console.error("Error guardando factura:", err);

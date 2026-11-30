@@ -47,21 +47,28 @@ import { format, parseISO, isValid } from "date-fns";
 import { es } from "date-fns/locale";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Calendar } from "@/components/ui/calendar";
+import {
+  MANUALIDADES_CATALOGS_TTL_MS,
+  getManualidadesCatalogsCache,
+  setManualidadesCatalogsCache,
+  fetchManualidadesOnce,
+} from "@/lib/manualidades-session-cache";
 
 export default function ManualidadesPage() {
   const { toast } = useToast();
   const { user } = useAuth();
+  const _initCatalogs = getManualidadesCatalogsCache(user?.uid, user?.role);
+
   const [mounted, setMounted] = useState(false);
-  const [loadingConfig, setLoadingLoadingConfig] = useState(true);
+  const [loadingConfig, setLoadingLoadingConfig] = useState(!_initCatalogs);
   const [isSearching, setIsSearching] = useState(false);
   const [showConfirm, setReverseShowConfirm] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [duplicateError, setDuplicateError] = useState<string | null>(null);
   
-  const [manualWorkers, setManualWorkers] = useState<string[]>([]);
-  const [manualidadesCatalog, setManualidadesCatalog] = useState<string[]>([]);
-  const [especificaciones, setEspecificaciones] = useState<string[]>([]);
-  const [clients, setClients] = useState<any[]>([]);
+  const [manualWorkers, setManualWorkers] = useState<string[]>(() => _initCatalogs?.manualWorkers ?? []);
+  const [manualidadesCatalog, setManualidadesCatalog] = useState<string[]>(() => _initCatalogs?.manualidadesCatalog ?? []);
+  const [especificaciones, setEspecificaciones] = useState<string[]>(() => _initCatalogs?.especificaciones ?? []);
   const [tariffs, setTariffs] = useState<any[]>([]);
   const [recentActivity, setRecentActivity] = useState<any[]>([]);
 
@@ -86,44 +93,69 @@ export default function ManualidadesPage() {
   useEffect(() => {
     if (!db) return;
     setMounted(true);
+
+    let cancelled = false;
     
-    // CARGAR CATÁLOGOS DINÁMICOS (LDDEC 1.6)
+    // CARGAR CATÁLOGOS DINÁMICOS (LDDEC 1.6) — cacheados en memoria por usuario/rol (TTL 10 min)
     const loadCatalogs = async () => {
-      try {
-        const [manualSnap, workersSnap, configSnap] = await Promise.all([
-          getDocs(query(collection(db, "catalogo_manualidades"), where("active", "==", true), orderBy("name", "asc"))),
-          getDocs(collection(db, "trabajadores_manualidades")),
-          getDoc(doc(db, "configuracion", "manualidades_config"))
-        ]);
-        
-        setManualidadesCatalog(manualSnap.docs.map(d => String(d.data().name || d.id).toUpperCase()));
-        setManualWorkers(workersSnap.docs
-          .map(d => ({ id: d.id, ...d.data() }))
-          .filter((w: any) => w.activo !== false && w.active !== false)
-          .map((w: any) => String(w.nombre || w.name || w.id).toUpperCase())
-        );
-        
-        if (configSnap.exists()) {
-          const rawEsp = configSnap.data().especificaciones || [];
-          setEspecificaciones(rawEsp.map((e: any) => typeof e === 'object' ? String(e.name || e.nombre || JSON.stringify(e)).toUpperCase() : String(e).toUpperCase()));
+      const cached = getManualidadesCatalogsCache(user?.uid, user?.role);
+      if (cached) {
+        setManualidadesCatalog(cached.manualidadesCatalog);
+        setManualWorkers(cached.manualWorkers);
+        setEspecificaciones(cached.especificaciones);
+        setLoadingLoadingConfig(false);
+        if (Date.now() - cached.fetchedAt <= MANUALIDADES_CATALOGS_TTL_MS) {
+          return;
         }
+      }
+
+      try {
+        const result = await fetchManualidadesOnce(user?.uid, user?.role, "catalogs", async () => {
+          const [manualSnap, workersSnap, configSnap] = await Promise.all([
+            getDocs(query(collection(db, "catalogo_manualidades"), where("active", "==", true), orderBy("name", "asc"))),
+            getDocs(collection(db, "trabajadores_manualidades")),
+            getDoc(doc(db, "configuracion", "manualidades_config"))
+          ]);
+
+          const manualidadesList = manualSnap.docs.map(d => String(d.data().name || d.id).toUpperCase());
+          const workersList = workersSnap.docs
+            .map(d => ({ id: d.id, ...d.data() }))
+            .filter((w: any) => w.activo !== false && w.active !== false)
+            .map((w: any) => String(w.nombre || w.name || w.id).toUpperCase());
+
+          let espList: string[] = [];
+          if (configSnap.exists()) {
+            const rawEsp = configSnap.data().especificaciones || [];
+            espList = rawEsp.map((e: any) => typeof e === 'object' ? String(e.name || e.nombre || JSON.stringify(e)).toUpperCase() : String(e).toUpperCase());
+          }
+
+          return {
+            manualidadesCatalog: manualidadesList,
+            manualWorkers: workersList,
+            especificaciones: espList,
+          };
+        });
+
+        if (cancelled) return;
+        setManualidadesCatalog(result.manualidadesCatalog);
+        setManualWorkers(result.manualWorkers);
+        setEspecificaciones(result.especificaciones);
+        setManualidadesCatalogsCache(user?.uid, user?.role, result);
       } catch (err) {
         console.warn("Error cargando catálogos:", err);
       } finally {
-        setLoadingLoadingConfig(false);
+        if (!cancelled) setLoadingLoadingConfig(false);
       }
     };
 
     loadCatalogs();
 
-    const unsubClients = onSnapshot(collection(db, "clients"), (snap) => {
-      setClients(snap.docs.map(d => ({ id: d.id, ...d.data(), displayName: String(d.data().name || d.id).toUpperCase() })).sort((a,b) => a.displayName.localeCompare(b.displayName)));
-    });
-
+    // Tarifas siempre frescas en tiempo real para que los cálculos de pago nunca usen tarifas desactualizadas
     const unsubTariffs = onSnapshot(collection(db, "manualidad_tarifas"), (snap) => {
       setTariffs(snap.docs.map(d => ({ id: d.id, ...d.data() })));
     });
 
+    // Últimos 5 trabajos en tiempo real para reflejar actividad de otros dispositivos (solo 5 docs)
     const unsubRecent = onSnapshot(query(collection(db, "manualidades"), orderBy("createdAt", "desc"), limit(5)), (snap) => {
       setRecentActivity(snap.docs.map(d => {
         const data = d.data();
@@ -164,35 +196,52 @@ export default function ManualidadesPage() {
       }));
     });
 
-    return () => { unsubClients(); unsubTariffs(); unsubRecent(); };
-  }, []);
+    return () => { cancelled = true; unsubTariffs(); unsubRecent(); };
+  }, [user?.uid, user?.role]);
 
   useEffect(() => {
     const term = formData.loteNumero.trim().toUpperCase();
     if (term.length < 3) { if (formData.clienteId) setFormData(prev => ({ ...prev, clienteId: "", clienteNombre: "" })); setLotError(null); return; }
+    let cancelled = false;
     const lookupClient = async () => {
       setIsLookingUpLot(true); setLotError(null);
       try {
         const q = query(collection(db, "entries"), where("loteIdList", "array-contains", term), limit(1));
         const snap = await getDocs(q);
+        if (cancelled) return;
         if (!snap.empty) {
           const entryData = snap.docs[0].data();
           setFormData(prev => ({ ...prev, clienteId: entryData.clientId || entryData.clienteId, clienteNombre: (entryData.clientName || entryData.clienteNombre || "Socio").toUpperCase() }));
         } else { setLotError("Lote no encontrado"); setFormData(prev => ({ ...prev, clienteId: "", clienteNombre: "" })); }
-      } catch (err) { console.error(err); } finally { setIsLookingUpLot(false); }
+      } catch (err) { console.error(err); } finally { if (!cancelled) setIsLookingUpLot(false); }
     };
     const timer = setTimeout(lookupClient, 600);
-    return () => clearTimeout(timer);
+    return () => { cancelled = true; clearTimeout(timer); };
   }, [formData.loteNumero]);
 
+  // Índice O(1) de tarifas por proceso para evitar recorridos en cada cambio de cantidad
+  const tariffsByProcessMap = useMemo(() => {
+    const map = new Map<string, any>();
+    for (const t of tariffs) {
+      const key = String(t.processName || t.manualidad || "").toUpperCase();
+      if (key && !map.has(key)) map.set(key, t);
+    }
+    return map;
+  }, [tariffs]);
+
   useEffect(() => {
-    const tariff = tariffs.find(t => String(t.processName || t.manualidad).toUpperCase() === String(formData.proceso).toUpperCase());
+    const tariff = tariffsByProcessMap.get(String(formData.proceso).toUpperCase());
     if (tariff) {
       const price = formData.tipoPrenda === 'Adulto' ? (tariff.adultPrice || tariff.precioAdulto) : (tariff.childPrice || tariff.precioNino);
       const qty = parseFloat(formData.cantidad) || 0;
-      setFormData(prev => ({ ...prev, precioUnitario: price, total: price * qty }));
-    } else setFormData(prev => ({ ...prev, precioUnitario: 0, total: 0 }));
-  }, [formData.proceso, formData.tipoPrenda, formData.cantidad, tariffs]);
+      const nextTotal = price * qty;
+      setFormData(prev => (prev.precioUnitario === price && prev.total === nextTotal ? prev : { ...prev, precioUnitario: price, total: nextTotal }));
+    } else {
+      setFormData(prev => (prev.precioUnitario === 0 && prev.total === 0 ? prev : { ...prev, precioUnitario: 0, total: 0 }));
+    }
+  }, [formData.proceso, formData.tipoPrenda, formData.cantidad, tariffsByProcessMap]);
+
+  const parsedFecha = useMemo(() => (formData.fecha ? parseISO(formData.fecha) : undefined), [formData.fecha]);
 
   const handleFinalSave = async () => {
     if (isSaving) return;
@@ -286,7 +335,7 @@ export default function ManualidadesPage() {
             </div>
           </div>
           <div className="space-y-5">
-            <div className="space-y-1.5"><Label className="text-sm font-semibold">Fecha</Label><Popover><PopoverTrigger asChild><Button disabled={isReadOnly || isOperarioRestrictionActive} variant="outline" className="w-full h-12 border-border bg-muted/20 justify-start text-left font-bold text-sm rounded-xl"><CalendarIcon className="mr-2 h-4 w-4 text-primary" />{formData.fecha ? format(parseISO(formData.fecha), "dd/MM/yyyy") : "Fecha"}</Button></PopoverTrigger><PopoverContent className="w-auto p-0 rounded-2xl overflow-hidden shadow-2xl border-none z-[100]" align="start"><Calendar mode="single" selected={parseISO(formData.fecha)} onSelect={(d) => setFormData({...formData, fecha: d ? format(d, "yyyy-MM-dd") : ""})} locale={es} initialFocus /></PopoverContent></Popover></div>
+            <div className="space-y-1.5"><Label className="text-sm font-semibold">Fecha</Label><Popover><PopoverTrigger asChild><Button disabled={isReadOnly || isOperarioRestrictionActive} variant="outline" className="w-full h-12 border-border bg-muted/20 justify-start text-left font-bold text-sm rounded-xl"><CalendarIcon className="mr-2 h-4 w-4 text-primary" />{parsedFecha && isValid(parsedFecha) ? format(parsedFecha, "dd/MM/yyyy") : "Fecha"}</Button></PopoverTrigger><PopoverContent className="w-auto p-0 rounded-2xl overflow-hidden shadow-2xl border-none z-[100]" align="start"><Calendar mode="single" selected={parsedFecha} onSelect={(d) => setFormData({...formData, fecha: d ? format(d, "yyyy-MM-dd") : ""})} locale={es} initialFocus /></PopoverContent></Popover></div>
             <div className="space-y-1.5">
               <Label className="text-sm font-semibold">Especificación</Label>
               <Select disabled={isReadOnly} value={formData.especificacionPrenda} onValueChange={(val) => setFormData({...formData, especificacionPrenda: val})}>

@@ -104,6 +104,16 @@ import { useAuth } from "@/hooks/use-auth";
 import { toDate } from "@/lib/toDate";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Calendar } from "@/components/ui/calendar";
+import {
+  QUIMICOS_ANNUAL_TTL_MS,
+  QUIMICOS_MAESTRO_TTL_MS,
+  getCachedAnnualKardex,
+  setCachedAnnualKardex,
+  invalidateQuimicosAnnualCache,
+  getCachedChemMaestro,
+  setCachedChemMaestro,
+  fetchQuimicosOnce,
+} from "@/lib/quimicos-session-cache";
 
 interface PesadaItem {
   id: string;
@@ -236,63 +246,143 @@ export default function ChemicalInventoryPage() {
 
   /**
    * MOTOR DE CARGA REAL DESDE FIRESTORE
+   * - quimicos_stock: tiempo real (existencias y cupos siempre vigentes).
+   * - quimicos_procesos_maestro: lectura puntual cacheada por sesión (TTL 10 min).
    */
+  const chemicalsRef = useRef<any[]>([]);
+  chemicalsRef.current = chemicals;
+
   useEffect(() => {
     setMounted(true);
     if (!db) return;
 
-    const unsubs: any[] = [];
-    
-    // 1. Cargar Catálogo de Químicos Reales
-    unsubs.push(
-      onSnapshot(collection(db, "quimicos_stock"), (snap) => {
-        setChemicals(snap.docs.map(d => ({ id: d.id, ...d.data() })));
-      })
-    );
+    // 1. Cargar Catálogo de Químicos Reales (existencias y cupos en vivo)
+    const unsubStock = onSnapshot(collection(db, "quimicos_stock"), (snap) => {
+      setChemicals(snap.docs.map(d => ({ id: d.id, ...d.data() })));
+    });
 
-    // 2. Cargar Procesos Maestro Reales
-    unsubs.push(
-      onSnapshot(collection(db, "quimicos_procesos_maestro"), (snap) => {
-        setChemMaestro(snap.docs.map(d => ({ id: d.id, ...d.data() })));
-      })
-    );
+    // 2. Cargar Procesos Maestro con caché en memoria por usuario/rol (sin onSnapshot permanente)
+    let cancelled = false;
+    const cachedMaestro = getCachedChemMaestro(user?.uid, user?.role);
+    if (cachedMaestro) {
+      setChemMaestro(cachedMaestro.items);
+    }
+    if (!cachedMaestro || Date.now() - cachedMaestro.fetchedAt > QUIMICOS_MAESTRO_TTL_MS) {
+      fetchQuimicosOnce(user?.uid, user?.role, "maestro", async () => {
+        const snap = await getDocs(collection(db, "quimicos_procesos_maestro"));
+        return snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      }).then((items) => {
+        if (cancelled) return;
+        setChemMaestro(items);
+        setCachedChemMaestro(user?.uid, user?.role, items);
+      }).catch((err) => console.warn("Error cargando procesos maestro:", err));
+    }
     
     setLoading(false);
-    return () => unsubs.forEach(u => u());
-  }, []);
+    return () => {
+      cancelled = true;
+      unsubStock();
+    };
+  }, [user?.uid, user?.role]);
 
-  const loadKardexData = useCallback(async () => {
+  // Carga única del Kardex Anual (cacheada por año y usuario/rol, deduplicada)
+  const loadAnnualData = useCallback(async (force: boolean = false) => {
     if (!db) return;
-    setLoadingKardex(true);
+    const cached = !force ? getCachedAnnualKardex(user?.uid, user?.role, selectedYear) : null;
+    if (cached) {
+      setAnnualKardex(cached.items);
+      setLoadingAnnual(false);
+      setLoadingKardex(false);
+      if (Date.now() - cached.fetchedAt <= QUIMICOS_ANNUAL_TTL_MS) {
+        return;
+      }
+    } else {
+      setLoadingAnnual(true);
+      setLoadingKardex(true);
+    }
+
     try {
-      const targetDate = new Date(parseInt(selectedYear), parseInt(selectedMonth), 1);
-      const start = Timestamp.fromDate(startOfMonth(targetDate));
-      const end = Timestamp.fromDate(endOfMonth(targetDate));
+      const items = await fetchQuimicosOnce(user?.uid, user?.role, `annual:${selectedYear}`, async () => {
+        const y = parseInt(selectedYear);
+        const yStart = Timestamp.fromDate(new Date(y, 0, 1, 0, 0, 0));
+        const yEnd = Timestamp.fromDate(new Date(y, 11, 31, 23, 59, 59));
+        const qYear = query(
+          collection(db, "quimicos_kardex"),
+          where("fecha", ">=", yStart),
+          where("fecha", "<=", yEnd)
+        );
+        const snap = await getDocs(qYear);
+        return snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      });
+      setAnnualKardex(items);
+      setCachedAnnualKardex(user?.uid, user?.role, selectedYear, items);
+    } catch (e) {
+      console.error("Error cargando kardex anual:", e);
+    } finally {
+      setLoadingAnnual(false);
+      setLoadingKardex(false);
+    }
+  }, [selectedYear, user?.uid, user?.role]);
 
-      const q = query(
-        collection(db, "quimicos_kardex"),
-        where("fecha", ">=", start),
-        where("fecha", "<=", end)
-      );
+  useEffect(() => {
+    loadAnnualData(false);
+  }, [loadAnnualData]);
 
-      const snap = await getDocs(q);
-      const kData = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+  // Revalidar kardex anual al enfocar ventana si expiró el TTL (sincroniza movimientos de otros dispositivos)
+  useEffect(() => {
+    if (!user) return;
+    const onFocus = () => {
+      const cached = getCachedAnnualKardex(user.uid, user.role, selectedYear);
+      if (!cached || Date.now() - cached.fetchedAt > QUIMICOS_ANNUAL_TTL_MS) {
+        loadAnnualData(false);
+      }
+    };
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [user, selectedYear, loadAnnualData]);
 
-      // Ordenar local
-      kData.sort((a: any, b: any) => {
+  // Derivar el kardex mensual desde annualKardex en memoria (elimina la doble consulta mensual/anual y evita re-consultas al cambiar de mes)
+  const monthlyKardexDerived = useMemo(() => {
+    const targetDate = new Date(parseInt(selectedYear), parseInt(selectedMonth), 1);
+    const startMs = startOfMonth(targetDate).getTime();
+    const endMs = endOfMonth(targetDate).getTime();
+
+    return annualKardex
+      .filter((m: any) => {
+        if (!m.fecha) return false;
+        const d = m.fecha?.toDate ? m.fecha.toDate() : normalizeDate(m.fecha);
+        const t = d.getTime();
+        return t >= startMs && t <= endMs;
+      })
+      .sort((a: any, b: any) => {
         const timeA = normalizeDate(a.fecha || a.createdAt).getTime();
         const timeB = normalizeDate(b.fecha || b.createdAt).getTime();
         return timeB - timeA;
       });
+  }, [annualKardex, selectedYear, selectedMonth]);
 
-      setKardex(kData);
+  useEffect(() => {
+    setKardex(monthlyKardexDerived);
+  }, [monthlyKardexDerived]);
 
-      // HERENCIA DE SALDOS INICIALES
-      // Si el químico no tiene saldo inicial para este mes, lo calculamos buscando el mes anterior.
-      const curKey = `${selectedYear}-${selectedMonth}`;
-      if (chemicals.length > 0 && !initialBalancesCalculated.current[curKey]) {
-        initialBalancesCalculated.current[curKey] = true;
-        
+  // HERENCIA DE SALDOS INICIALES (ejecuta una sola vez por mes sin re-disparar consultas en cascada al actualizar quimicos_stock)
+  const hasChemicals = chemicals.length > 0;
+  useEffect(() => {
+    if (!db || !hasChemicals || loadingAnnual) return;
+    const curKey = `${selectedYear}-${selectedMonth}`;
+    if (initialBalancesCalculated.current[curKey]) return;
+
+    const currentChemicals = chemicalsRef.current;
+    const missingAny = currentChemicals.some(chem => (chem.saldosIniciales || {})[curKey] === undefined);
+    if (!missingAny) {
+      initialBalancesCalculated.current[curKey] = true;
+      return;
+    }
+
+    initialBalancesCalculated.current[curKey] = true;
+
+    const inheritInitialBalances = async () => {
+      try {
         let prevYear = parseInt(selectedYear);
         let prevMonth = parseInt(selectedMonth) - 1;
         if (prevMonth < 0) {
@@ -301,42 +391,56 @@ export default function ChemicalInventoryPage() {
         }
         const prevKey = `${prevYear}-${prevMonth}`;
 
-        // 1. Verificar si necesitamos consultar el mes anterior
-        const needPrevMonthQuery = chemicals.some(chem => {
+        const needPrevMonthQuery = currentChemicals.some(chem => {
           const saldos = chem.saldosIniciales || {};
           return saldos[curKey] === undefined && saldos[prevKey] !== undefined;
         });
 
-        let prevMonthKardexByChem: Record<string, any[]> = {};
+        const prevMonthKardexByChem: Record<string, any[]> = {};
         if (needPrevMonthQuery) {
           const prevDate = new Date(prevYear, prevMonth, 1);
-          const pStart = Timestamp.fromDate(startOfMonth(prevDate));
-          const pEnd = Timestamp.fromDate(endOfMonth(prevDate));
+          const pStartDate = startOfMonth(prevDate);
+          const pEndDate = endOfMonth(prevDate);
 
-          const qPrev = query(
-            collection(db, "quimicos_kardex"),
-            where("fecha", ">=", pStart),
-            where("fecha", "<=", pEnd)
-          );
-          const pSnap = await getDocs(qPrev);
-          pSnap.docs.forEach(docSnap => {
-            const data = docSnap.data();
-            const chemId = data.chemicalId;
-            if (chemId) {
-              if (!prevMonthKardexByChem[chemId]) prevMonthKardexByChem[chemId] = [];
-              prevMonthKardexByChem[chemId].push(data);
-            }
-          });
+          if (prevYear === parseInt(selectedYear)) {
+            // Reutilizar annualKardex ya cargado en memoria (0 lecturas adicionales)
+            const pStartMs = pStartDate.getTime();
+            const pEndMs = pEndDate.getTime();
+            annualKardex.forEach(data => {
+              if (!data.fecha) return;
+              const d = data.fecha?.toDate ? data.fecha.toDate() : normalizeDate(data.fecha);
+              const t = d.getTime();
+              if (t >= pStartMs && t <= pEndMs && data.chemicalId) {
+                if (!prevMonthKardexByChem[data.chemicalId]) prevMonthKardexByChem[data.chemicalId] = [];
+                prevMonthKardexByChem[data.chemicalId].push(data);
+              }
+            });
+          } else {
+            // Solo consultar Firestore si el mes anterior pertenece al año previo (ej. Enero -> Diciembre anterior)
+            const qPrev = query(
+              collection(db, "quimicos_kardex"),
+              where("fecha", ">=", Timestamp.fromDate(pStartDate)),
+              where("fecha", "<=", Timestamp.fromDate(pEndDate))
+            );
+            const pSnap = await getDocs(qPrev);
+            pSnap.docs.forEach(docSnap => {
+              const data = docSnap.data();
+              const chemId = data.chemicalId;
+              if (chemId) {
+                if (!prevMonthKardexByChem[chemId]) prevMonthKardexByChem[chemId] = [];
+                prevMonthKardexByChem[chemId].push(data);
+              }
+            });
+          }
         }
 
-        // 2. Procesar cada químico en memoria sin llamadas repetidas de consulta
-        for (const chem of chemicals) {
+        for (const chem of currentChemicals) {
           const saldos = chem.saldosIniciales || {};
           if (saldos[curKey] === undefined) {
             if (saldos[prevKey] !== undefined) {
               let runningGrams = Number(saldos[prevKey]);
               const prevMovements = prevMonthKardexByChem[chem.id] || [];
-              
+
               prevMovements.forEach(m => {
                 const qty = Number(m.cant || 0);
                 const qtyG = (m.unit === "kg" || m.unit === "kilogramos") ? qty * 1000 : qty;
@@ -344,37 +448,36 @@ export default function ChemicalInventoryPage() {
                 else runningGrams -= qtyG;
               });
 
-              // Guardar el nuevo saldo inicial calculado
               await updateDoc(doc(db, "quimicos_stock", chem.id), {
                 [`saldosIniciales.${curKey}`]: runningGrams
               });
             } else {
-              // Inicializar en 0 si no hay historial
               await updateDoc(doc(db, "quimicos_stock", chem.id), {
                 [`saldosIniciales.${curKey}`]: 0
               });
             }
           }
         }
+      } catch (e) {
+        console.error("Error heredando saldos iniciales:", e);
       }
+    };
 
-    } catch (e) {
-      console.error(e);
-    } finally {
-      setLoadingKardex(false);
-    }
-  }, [selectedMonth, selectedYear, chemicals]);
+    inheritInitialBalances();
+  }, [hasChemicals, loadingAnnual, selectedMonth, selectedYear, annualKardex]);
 
-  useEffect(() => {
-    if (chemicals.length > 0) {
-      loadKardexData();
-    }
-  }, [selectedMonth, selectedYear, loadKardexData]);
+  const loadKardexData = useCallback(async () => {
+    invalidateQuimicosAnnualCache(user?.uid, user?.role);
+    await loadAnnualData(true);
+  }, [user?.uid, user?.role, loadAnnualData]);
 
   // 2. Calcular balances dinámicos para el mes cargado
   const runningBalancesMap = useMemo(() => {
     const map: Record<string, number> = {};
     if (kardex.length === 0) return map;
+
+    const chemByName = new Map<string, any>();
+    chemicals.forEach(c => chemByName.set((c.chemicalName || "").trim().toUpperCase(), c));
 
     const byChemical: Record<string, any[]> = {};
     kardex.forEach(m => {
@@ -384,7 +487,7 @@ export default function ChemicalInventoryPage() {
     });
 
     Object.keys(byChemical).forEach(chemName => {
-      const chemData = chemicals.find(c => (c.chemicalName || "").trim().toUpperCase() === chemName);
+      const chemData = chemByName.get(chemName);
       let running = Number(chemData?.saldosIniciales?.[`${selectedYear}-${selectedMonth}`] || 0);
 
       const sorted = [...byChemical[chemName]].sort((a, b) => {
@@ -405,23 +508,30 @@ export default function ChemicalInventoryPage() {
     return map;
   }, [kardex, chemicals, selectedYear, selectedMonth]);
 
-  // 3. Resúmenes mensuales para las tarjetas de balance
+  // 3. Resúmenes mensuales para las tarjetas de balance (agrupación O(M) en lugar de O(C*M))
   const monthlySummaries = useMemo(() => {
     if (chemicals.length === 0) return [];
-    
+
+    const byChem = new Map<string, any[]>();
+    for (const m of kardex) {
+      const key = (m.quimico || "").trim().toUpperCase();
+      if (!byChem.has(key)) byChem.set(key, []);
+      byChem.get(key)!.push(m);
+    }
+
+    const getSumGrams = (mList: any[], types: string[]) => 
+      mList.filter(m => types.includes(m.tipo))
+           .reduce((acc, m) => {
+             const val = Number(m.cant || 0);
+             const valG = (m.unit === "kg" || m.unit === "kilogramos") ? val * 1000 : val;
+             return acc + valG;
+           }, 0);
+
     return chemicals
       .filter(c => c.active !== false)
       .map(chem => {
         const chemName = (chem.chemicalName || "").trim().toUpperCase();
-        const monthMovements = kardex.filter(m => (m.quimico || "").trim().toUpperCase() === chemName);
-
-        const getSumGrams = (mList: any[], types: string[]) => 
-          mList.filter(m => types.includes(m.tipo))
-               .reduce((acc, m) => {
-                 const val = Number(m.cant || 0);
-                 const valG = (m.unit === "kg" || m.unit === "kilogramos") ? val * 1000 : val;
-                 return acc + valG;
-               }, 0);
+        const monthMovements = byChem.get(chemName) || [];
 
         const compraMesG = getSumGrams(monthMovements, ["INGRESO", "INGRESO_AJUSTE"]);
         const consumoMesG = getSumGrams(monthMovements, ["SALIDA", "SALIDA_AJUSTE"]);
@@ -440,40 +550,22 @@ export default function ChemicalInventoryPage() {
       }).sort((a, b) => a.name.localeCompare(b.name));
   }, [chemicals, kardex, selectedYear, selectedMonth]);
 
-  const loadAnnualData = useCallback(async () => {
-    if (!db) return;
-    setLoadingAnnual(true);
-    try {
-      const y = parseInt(selectedYear);
-      const yStart = Timestamp.fromDate(new Date(y, 0, 1, 0, 0, 0));
-      const yEnd = Timestamp.fromDate(new Date(y, 11, 31, 23, 59, 59));
-      const qYear = query(
-        collection(db, "quimicos_kardex"),
-        where("fecha", ">=", yStart),
-        where("fecha", "<=", yEnd)
-      );
-      const snap = await getDocs(qYear);
-      setAnnualKardex(snap.docs.map(d => ({ id: d.id, ...d.data() })));
-    } catch (e) {
-      console.error("Error cargando kardex anual:", e);
-    } finally {
-      setLoadingAnnual(false);
-    }
-  }, [selectedYear]);
-
-  useEffect(() => {
-    loadAnnualData();
-  }, [selectedYear, loadAnnualData]);
-
-  // 4. Resúmenes anuales para control de cupos autorizados
+  // 4. Resúmenes anuales para control de cupos autorizados (agrupación O(M) en lugar de O(C*M))
   const annualSummaries = useMemo(() => {
     if (chemicals.length === 0) return [];
-    
+
+    const byChem = new Map<string, any[]>();
+    for (const m of annualKardex) {
+      const key = (m.quimico || "").trim().toUpperCase();
+      if (!byChem.has(key)) byChem.set(key, []);
+      byChem.get(key)!.push(m);
+    }
+
     return chemicals
       .filter(c => c.active !== false)
       .map(chem => {
         const chemName = (chem.chemicalName || "").trim().toUpperCase();
-        const yearMovements = annualKardex.filter(m => (m.quimico || "").trim().toUpperCase() === chemName);
+        const yearMovements = byChem.get(chemName) || [];
 
         const getSumGrams = (mList: any[], types: string[]) => 
           mList.filter(m => types.includes(m.tipo))
@@ -547,11 +639,17 @@ export default function ChemicalInventoryPage() {
   const handleSaveInitialBalance = async (id: string) => {
     const valKg = parseFloat(tempInitialValue);
     if (isNaN(valKg)) return;
+    const curKey = `${selectedYear}-${selectedMonth}`;
+    const existing = chemicals.find(c => c.id === id);
+    if (existing && Number(existing.saldosIniciales?.[curKey]) === valKg * 1000) {
+      setEditingInitialId(null);
+      return;
+    }
     setIsSavingInitial(true);
     
     try {
       await updateDoc(doc(db, "quimicos_stock", id), {
-        [`saldosIniciales.${selectedYear}-${selectedMonth}`]: valKg * 1000
+        [`saldosIniciales.${curKey}`]: valKg * 1000
       });
       toast({ title: "Saldo Inicial Actualizado" });
       setEditingInitialId(null);
@@ -571,6 +669,11 @@ export default function ChemicalInventoryPage() {
   const handleSaveCupo = async (id: string) => {
     const valKg = parseFloat(tempCupoValue);
     if (isNaN(valKg) || valKg < 0) return;
+    const existing = chemicals.find(c => c.id === id);
+    if (existing && Number(existing.cuposAnuales?.[selectedYear]) === valKg && Number(existing.cupoAnualKg) === valKg) {
+      setEditingCupoId(null);
+      return;
+    }
     setIsSavingCupo(true);
     try {
       await updateDoc(doc(db, "quimicos_stock", id), {
@@ -689,7 +792,6 @@ export default function ChemicalInventoryPage() {
       toast({ title: "Compra Registrada" });
       setPurchaseData({ ...purchaseData, qty: "", invoice: "" });
       loadKardexData();
-      loadAnnualData();
     } catch (e) {
       toast({ variant: "destructive", title: "Error al registrar" });
     } finally {
@@ -841,7 +943,6 @@ export default function ChemicalInventoryPage() {
         setMixMultiplier(1);
       }
       loadKardexData();
-      loadAnnualData();
     } catch (e: any) {
       console.error("Error al registrar pesada:", e);
       toast({ 
@@ -881,7 +982,6 @@ export default function ChemicalInventoryPage() {
       setIsDeleteKardexOpen(false);
       setKardexToDelete(null);
       loadKardexData();
-      loadAnnualData();
     } catch (e) {
       toast({ variant: "destructive", title: "Error al eliminar" });
     } finally {

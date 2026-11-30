@@ -49,7 +49,7 @@ const statusMap: any = {
   "ANULADA": "bg-red-100 text-red-700 border-red-200 dark:bg-red-950/30 dark:text-red-400 dark:border-red-900/50",
 };
 
-export function InvoiceTable({ invoices, onView, onEdit, onDelete, onDeleteFully, onPrint, userRole }: InvoiceTableProps) {
+export const InvoiceTable = React.memo(function InvoiceTable({ invoices, onView, onEdit, onDelete, onDeleteFully, onPrint, userRole }: InvoiceTableProps) {
   const role = (userRole || "").toLowerCase();
   const isAuthorizedToAnular = role === "admin" || role === "administrador" || role === "facturacion";
 
@@ -236,4 +236,4 @@ export function InvoiceTable({ invoices, onView, onEdit, onDelete, onDeleteFully
       </AlertDialog>
     </div>
   );
-}
+});

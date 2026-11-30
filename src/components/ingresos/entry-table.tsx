@@ -34,7 +34,12 @@ interface EntryTableProps {
   canEdit?: boolean;
 }
 
-export function EntryTable({ entries, onView, onEdit, onDelete, onPrint, canEdit = true }: EntryTableProps) {
+function SortIcon({ colKey, sortKey, sortDir }: { colKey: string; sortKey: string; sortDir: "asc" | "desc" }) {
+  if (sortKey !== colKey) return <ChevronsUpDown className="h-3 w-3 ml-1 opacity-30" />;
+  return sortDir === "asc" ? <ArrowUp className="h-3 w-3 ml-1 text-primary" /> : <ArrowDown className="h-3 w-3 ml-1 text-primary" />;
+}
+
+export const EntryTable = React.memo(function EntryTable({ entries, onView, onEdit, onDelete, onPrint, canEdit = true }: EntryTableProps) {
   const [sortKey, setSortKey] = useState<string>("entryNumber");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
 
@@ -45,11 +50,6 @@ export function EntryTable({ entries, onView, onEdit, onDelete, onPrint, canEdit
       setSortKey(key);
       setSortDir("asc");
     }
-  };
-
-  const SortIcon = ({ colKey }: { colKey: string }) => {
-    if (sortKey !== colKey) return <ChevronsUpDown className="h-3 w-3 ml-1 opacity-30" />;
-    return sortDir === "asc" ? <ArrowUp className="h-3 w-3 ml-1 text-primary" /> : <ArrowDown className="h-3 w-3 ml-1 text-primary" />;
   };
 
   const sortedEntries = useMemo(() => {
@@ -75,16 +75,16 @@ export function EntryTable({ entries, onView, onEdit, onDelete, onPrint, canEdit
         <TableHeader className="bg-muted/50">
           <TableRow className="border-b border-border hover:bg-transparent">
             <TableHead onClick={() => handleSort("entryNumber")} className="cursor-pointer text-[11px] font-black uppercase tracking-widest text-muted-foreground py-5 pl-8">
-              <div className="flex items-center">ID <SortIcon colKey="entryNumber" /></div>
+              <div className="flex items-center">ID <SortIcon colKey="entryNumber" sortKey={sortKey} sortDir={sortDir} /></div>
             </TableHead>
             <TableHead onClick={() => handleSort("entryDate")} className="cursor-pointer text-[11px] font-black uppercase tracking-widest text-muted-foreground">
-              <div className="flex items-center">Fecha <SortIcon colKey="entryDate" /></div>
+              <div className="flex items-center">Fecha <SortIcon colKey="entryDate" sortKey={sortKey} sortDir={sortDir} /></div>
             </TableHead>
             <TableHead onClick={() => handleSort("clientName")} className="cursor-pointer text-[11px] font-black uppercase tracking-widest text-muted-foreground">
-              <div className="flex items-center">Cliente <SortIcon colKey="clientName" /></div>
+              <div className="flex items-center">Cliente <SortIcon colKey="clientName" sortKey={sortKey} sortDir={sortDir} /></div>
             </TableHead>
             <TableHead onClick={() => handleSort("totalGarments")} className="cursor-pointer text-[11px] font-black uppercase tracking-widest text-muted-foreground text-center">
-              <div className="flex items-center justify-center">Total <SortIcon colKey="totalGarments" /></div>
+              <div className="flex items-center justify-center">Total <SortIcon colKey="totalGarments" sortKey={sortKey} sortDir={sortDir} /></div>
             </TableHead>
             <TableHead className="text-[11px] font-black uppercase tracking-widest text-muted-foreground text-right pr-8">Acciones</TableHead>
           </TableRow>
@@ -219,4 +219,4 @@ export function EntryTable({ entries, onView, onEdit, onDelete, onPrint, canEdit
       </Table>
     </div>
   );
-}
+});

@@ -20,40 +20,49 @@ import { AuditInvoicePanel } from "@/components/informes/audit-invoice-panel";
 import { useAuth } from "@/hooks/use-auth";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
+import { getTabCache, setTabCache, fetchTabOnce } from "@/lib/tab-session-cache";
 
 export default function InformesPage() {
-  const [mounted, setMounted] = useState(false);
-  const [loadingClients, setLoadingClients] = useState(true);
   const { user } = useAuth();
   const isReadOnly = user?.role === "socio";
-  
-  const [clients, setClients] = useState<any[]>([]);
+  const _initClients = getTabCache<any[]>(user?.uid, user?.role, "informes:clients");
+
+  const [mounted, setMounted] = useState(false);
+  const [loadingClients, setLoadingClients] = useState(!_initClients);
+  const [clients, setClients] = useState<any[]>(() => _initClients?.data ?? []);
 
   useEffect(() => {
     setMounted(true);
-    if (!db) return;
+    if (!db || !user) return;
 
-    const loadClients = async () => {
-      try {
-        const snap = await getDocs(collection(db, "clients"));
-        const data = snap.docs.map(d => ({ id: d.id, ...d.data() } as any));
-        
-        const sorted = data.sort((a, b) => {
-          const nameA = (a.name || a.nombre || "").trim().toUpperCase();
-          const nameB = (b.name || b.nombre || "").trim().toUpperCase();
-          return nameA.localeCompare(nameB, 'es', { sensitivity: 'base' });
-        });
-        
-        setClients(sorted);
-      } catch (e) {
-        console.error("Error loading clients for reports:", e);
-      } finally {
-        setLoadingClients(false);
-      }
-    };
+    const cached = getTabCache<any[]>(user.uid, user.role, "informes:clients");
+    if (cached) {
+      setClients(cached.data);
+      setLoadingClients(false);
+      if (Date.now() - cached.fetchedAt <= 2 * 60 * 1000) return;
+    }
 
-    loadClients();
-  }, []);
+    let cancelled = false;
+    fetchTabOnce(user.uid, user.role, "informes:clients", async () => {
+      const snap = await getDocs(collection(db, "clients"));
+      const data = snap.docs.map(d => ({ id: d.id, ...d.data() } as any));
+      return data.sort((a, b) => {
+        const nameA = (a.name || a.nombre || "").trim().toUpperCase();
+        const nameB = (b.name || b.nombre || "").trim().toUpperCase();
+        return nameA.localeCompare(nameB, 'es', { sensitivity: 'base' });
+      });
+    }).then((sorted) => {
+      if (cancelled) return;
+      setClients(sorted);
+      setTabCache(user.uid, user.role, "informes:clients", sorted);
+    }).catch((e) => {
+      console.error("Error loading clients for reports:", e);
+    }).finally(() => {
+      if (!cancelled) setLoadingClients(false);
+    });
+
+    return () => { cancelled = true; };
+  }, [user]);
 
   if (!mounted) return null;
 

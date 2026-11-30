@@ -17,7 +17,6 @@ import {
   where, 
   getDocs, 
   doc,
-  onSnapshot,
   updateDoc,
   serverTimestamp,
   arrayUnion,
@@ -26,6 +25,12 @@ import {
   limit,
   setDoc
 } from "firebase/firestore";
+import {
+  PROCESSES_TTL_MS,
+  getProcessesCache,
+  setProcessesCache,
+  fetchProcessesOnce,
+} from "@/lib/revision-lote-session-cache";
 import { useAuth } from "@/hooks/use-auth";
 import { Badge } from "@/components/ui/badge";
 import { 
@@ -127,9 +132,22 @@ export default function RevisionLotePage() {
   const [garmentReviews, setGarmentReviews] = useState<GarmentReview[]>([]);
   const [activeSubLotId, setActiveSubLotId] = useState<string>("all");
   const [hasSample, setHasSample] = useState(false);
+  const { toast } = useToast();
+  const { user } = useAuth();
+  const isReadOnly = user?.role === "socio";
+
   const [mounted, setMounted] = useState(false);
-  
-  const [processCatalog, setProcessCatalog] = useState<LaundryProcess[]>([]);
+  const _initProcs = getProcessesCache(user?.uid, user?.role);
+  const [processCatalog, setProcessCatalog] = useState<LaundryProcess[]>(() => _initProcs?.items ?? []);
+
+  // Mapa O(1) para reconstrucción de procesos seleccionados al buscar un lote
+  const processCatalogByLowerName = useMemo(() => {
+    const map = new Map<string, LaundryProcess>();
+    for (const p of processCatalog) {
+      map.set(p.name.toLowerCase(), p);
+    }
+    return map;
+  }, [processCatalog]);
 
   // Agrupación alfabética con separadores
   const groupedProcesses = useMemo(() => {
@@ -157,39 +175,51 @@ export default function RevisionLotePage() {
   const [newProcessName, setNewProcessName] = useState("");
   const [isCreatingProcess, setIsCreatingProcess] = useState(false);
 
-  const { toast } = useToast();
-  const { user } = useAuth();
-  const isReadOnly = user?.role === "socio";
-
   useEffect(() => {
     setMounted(true);
-    if (!db) return;
+    if (!db || !user) return;
 
-    // MOTOR DE CARGA DUAL (TRANSICIÓN SEGURA 2026)
-    const qTech = query(collection(db, "procesos_tecnicos"), where("active", "==", true), orderBy("name", "asc"));
-    const unsub = onSnapshot(qTech, async (snap) => {
+    const cached = getProcessesCache(user.uid, user.role);
+    if (cached && cached.items.length > 0) {
+      setProcessCatalog(cached.items);
+      if (Date.now() - cached.fetchedAt <= PROCESSES_TTL_MS) {
+        return;
+      }
+    }
+
+    let cancelled = false;
+    // MOTOR DE CARGA DUAL (TRANSICIÓN SEGURA 2026) — lectura puntual cacheada (sin onSnapshot permanente)
+    fetchProcessesOnce(user.uid, user.role, async () => {
+      const qTech = query(collection(db, "procesos_tecnicos"), where("active", "==", true), orderBy("name", "asc"));
+      const snap = await getDocs(qTech);
       if (!snap.empty) {
-        setProcessCatalog(snap.docs.map(d => ({
+        return snap.docs.map(d => ({
           id: d.id,
           name: d.data().name
-        })));
-      } else {
-        // Fallback a configuración antigua
-        const legacyRef = doc(db, "configuracion", "procesos");
-        const legacySnap = await getDoc(legacyRef);
-        if (legacySnap.exists()) {
-          const lista = legacySnap.data().lista || [];
-          setProcessCatalog(lista.map((name: string) => ({ id: name, name })));
-        }
+        }));
       }
+      // Fallback a configuración antigua
+      const legacyRef = doc(db, "configuracion", "procesos");
+      const legacySnap = await getDoc(legacyRef);
+      if (legacySnap.exists()) {
+        const lista = legacySnap.data().lista || [];
+        return lista.map((name: string) => ({ id: name, name }));
+      }
+      return [];
+    }).then((items) => {
+      if (cancelled) return;
+      setProcessCatalog(items);
+      setProcessesCache(user.uid, user.role, items);
+    }).catch((err) => {
+      console.warn("Error al cargar catálogo de procesos:", err);
     });
 
-    return () => unsub();
-  }, []);
+    return () => { cancelled = true; };
+  }, [user]);
 
   const handleSearch = async () => {
     const term = searchQuery.trim().toUpperCase();
-    if (!term) return;
+    if (!term || loading) return;
 
     if (processCatalog.length === 0) {
       toast({ variant: "destructive", title: "Cargando Catálogo", description: "Espere a que el catálogo de procesos se inicialice." });
@@ -269,8 +299,8 @@ export default function RevisionLotePage() {
             const processParts = savedProcessesString.split(" + ").map((p: string) => p.trim().toLowerCase()).filter(Boolean);
             
             const reconstructedSelected = processParts
-              .map((name: string) => processCatalog.find(cat => cat.name.toLowerCase() === name))
-              .filter((p: any) => !!p) as LaundryProcess[];
+              .map((name: string) => processCatalogByLowerName.get(name))
+              .filter((p: any): p is LaundryProcess => !!p);
 
             return {
               id: gid,
@@ -327,12 +357,25 @@ export default function RevisionLotePage() {
     }
   };
 
-  const isProcessSelected = (processId: string) => {
+  // Conjunto O(1) de procesos seleccionados para evitar búsquedas repetitivas en cada botón del catálogo
+  const selectedProcessIds = useMemo(() => {
+    const set = new Set<string>();
+    if (garmentReviews.length === 0) return set;
     if (activeSubLotId === "all") {
-      return garmentReviews.length > 0 && garmentReviews.every(gr => gr.selectedProcesses.some(p => p.id === processId));
+      const first = garmentReviews[0].selectedProcesses;
+      for (const p of first) {
+        if (garmentReviews.every(gr => gr.selectedProcesses.some(sp => sp.id === p.id))) {
+          set.add(p.id);
+        }
+      }
+      return set;
     }
-    return !!garmentReviews.find(gr => gr.id === activeSubLotId)?.selectedProcesses.some(p => p.id === processId);
-  };
+    const active = garmentReviews.find(gr => gr.id === activeSubLotId);
+    active?.selectedProcesses.forEach(p => set.add(p.id));
+    return set;
+  }, [garmentReviews, activeSubLotId]);
+
+  const isProcessSelected = (processId: string) => selectedProcessIds.has(processId);
 
   const handleAddNewProcess = async () => {
     if (isReadOnly || isCreatingProcess) return;
@@ -358,7 +401,14 @@ export default function RevisionLotePage() {
         createdAt: serverTimestamp()
       });
 
-      // 2. Seleccionar automáticamente para el sub-lote activo
+      // 2. Actualizar catálogo local y caché en memoria inmediatamente
+      setProcessCatalog(prev => {
+        const next = [...prev, newProcessObj];
+        setProcessesCache(user?.uid, user?.role, next);
+        return next;
+      });
+
+      // 3. Seleccionar automáticamente para el sub-lote activo
       toggleProcess(newProcessObj);
       
       toast({ title: "Proceso registrado y aplicado" });

@@ -22,6 +22,12 @@ import { useToast } from "@/hooks/use-toast";
 import { db } from "@/lib/firebase";
 import { collection, getDocs, query, where, orderBy, Timestamp } from "firebase/firestore";
 import {
+  MANUAL_CATALOG_TTL_MS,
+  getCachedManualCatalog,
+  setCachedManualCatalog,
+  fetchProduccionOnce,
+} from "@/lib/produccion-session-cache";
+import {
   Dialog,
   DialogContent,
   DialogHeader,
@@ -49,7 +55,7 @@ interface HandicraftsReviewTableProps {
   onSort?: (key: string) => void;
 }
 
-export function HandicraftsReviewTable({ works, onReview, onUpdate, onDelete, isHistory, onSort, sortKey, sortDir }: HandicraftsReviewTableProps) {
+export const HandicraftsReviewTable = React.memo(function HandicraftsReviewTable({ works, onReview, onUpdate, onDelete, isHistory, onSort, sortKey, sortDir }: HandicraftsReviewTableProps) {
   const { user } = useAuth();
   const { toast } = useToast();
   const isReadOnly = user?.role === "socio";
@@ -88,14 +94,26 @@ export function HandicraftsReviewTable({ works, onReview, onUpdate, onDelete, is
 
   useEffect(() => {
     if (!db || !isDialogOpen) return;
-    
-    // VINCULACIÓN CON CATÁLOGO MAESTRO (LDDEC 1.6)
+
+    const cached = getCachedManualCatalog(user?.uid, user?.role);
+    if (cached && cached.items.length > 0) {
+      setManualCatalog(cached.items);
+      if (Date.now() - cached.fetchedAt <= MANUAL_CATALOG_TTL_MS) {
+        return;
+      }
+    }
+
+    // VINCULACIÓN CON CATÁLOGO MAESTRO (LDDEC 1.6) — cacheado por sesión para evitar lecturas en cada apertura
     const loadCatalogFromMaster = async () => {
       setLoadingCatalog(true);
       try {
-        const q = query(collection(db, "catalogo_manualidades"), where("active", "==", true), orderBy("name", "asc"));
-        const snap = await getDocs(q);
-        setManualCatalog(snap.docs.map(d => d.data().name));
+        const items = await fetchProduccionOnce(user?.uid, user?.role, "manualCatalog", async () => {
+          const q = query(collection(db, "catalogo_manualidades"), where("active", "==", true), orderBy("name", "asc"));
+          const snap = await getDocs(q);
+          return snap.docs.map(d => d.data().name);
+        });
+        setManualCatalog(items);
+        setCachedManualCatalog(user?.uid, user?.role, items);
       } catch (e) {
         console.warn("Error cargando catálogo de manualidades:", e);
       } finally {
@@ -104,7 +122,7 @@ export function HandicraftsReviewTable({ works, onReview, onUpdate, onDelete, is
     };
 
     loadCatalogFromMaster();
-  }, [isDialogOpen]);
+  }, [isDialogOpen, user?.uid, user?.role]);
 
   const handleOpenEditDialog = (work: any) => {
     setSelectedWork(work);
@@ -373,4 +391,4 @@ export function HandicraftsReviewTable({ works, onReview, onUpdate, onDelete, is
       </Dialog>
     </div>
   );
-}
+});

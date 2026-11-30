@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { 
   DollarSign, 
@@ -46,7 +46,8 @@ import {
   YAxis, 
   CartesianGrid 
 } from "recharts";
-import { collection, onSnapshot, query, orderBy, Timestamp } from "firebase/firestore";
+import { collection, getDocs, query, orderBy, Timestamp } from "firebase/firestore";
+import { getTabCache, setTabCache, invalidateTabCachePrefix, fetchTabOnce } from "@/lib/tab-session-cache";
 import { db } from "@/lib/firebase";
 import { useAuth } from "@/hooks/use-auth";
 import { useToast } from "@/hooks/use-toast";
@@ -131,11 +132,16 @@ export default function ControlFinancieroPrivadoPage() {
     }
   }, [user, authLoading, router]);
 
-  // Estados de datos
-  const [movements, setMovements] = useState<PrivateMovement[]>([]);
-  const [contacts, setContacts] = useState<PrivateContact[]>([]);
-  const [categories, setCategories] = useState<PrivateCategory[]>([]);
-  const [loadingData, setLoadingData] = useState(true);
+  // Estados de datos (hidratación inmediata desde caché aislada por usuario y rol)
+  const _initPrivFin = getTabCache<{ movements: PrivateMovement[]; contacts: PrivateContact[]; categories: PrivateCategory[] }>(
+    user?.uid,
+    user?.role,
+    "privfin:all"
+  );
+  const [movements, setMovements] = useState<PrivateMovement[]>(() => _initPrivFin?.data.movements ?? []);
+  const [contacts, setContacts] = useState<PrivateContact[]>(() => _initPrivFin?.data.contacts ?? []);
+  const [categories, setCategories] = useState<PrivateCategory[]>(() => _initPrivFin?.data.categories ?? []);
+  const [loadingData, setLoadingData] = useState(!_initPrivFin);
 
   // Filtros de periodo
   const currentYear = new Date().getFullYear();
@@ -143,11 +149,17 @@ export default function ControlFinancieroPrivadoPage() {
   const [selectedYear, setSelectedYear] = useState<string>(String(currentYear));
   const [selectedMonth, setSelectedMonth] = useState<string>(String(currentMonth)); // "all" o "1".."12"
 
-  // Filtros de tabla
+  // Filtros de tabla (con debounce en buscador)
+  const [inputSearchQuery, setInputSearchQuery] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [typeFilter, setTypeFilter] = useState<string>("all");
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
   const [showAnnulled, setShowAnnulled] = useState(false);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setSearchQuery(inputSearchQuery), 200);
+    return () => clearTimeout(timer);
+  }, [inputSearchQuery]);
 
   // Estados de modales
   const [isRegisterOpen, setIsRegisterOpen] = useState(false);
@@ -181,42 +193,83 @@ export default function ControlFinancieroPrivadoPage() {
   const [activeTab, setActiveTab] = useState("movimientos");
 
 
-  // Carga reactiva de datos desde Firestore
-  useEffect(() => {
+  const PRIVFIN_TTL = 60 * 1000;
+
+  // Carga unificada con caché aislada por usuario/rol (elimina 3 onSnapshot permanentes + consulta solapada de seedInitialCategories)
+  const loadPrivateFinancialData = useCallback(async (force: boolean = false) => {
     if (!user || user.role !== "admin") return;
 
-    // Inicializar categorías si están vacías
-    seedInitialCategories(user.email || "admin");
+    if (!force) {
+      const cached = getTabCache<{ movements: PrivateMovement[]; contacts: PrivateContact[]; categories: PrivateCategory[] }>(
+        user.uid,
+        user.role,
+        "privfin:all"
+      );
+      if (cached) {
+        setMovements(cached.data.movements);
+        setContacts(cached.data.contacts);
+        setCategories(cached.data.categories);
+        setLoadingData(false);
+        if (Date.now() - cached.fetchedAt <= PRIVFIN_TTL) return;
+      }
+    }
 
-    // Movimientos
-    const qMov = query(collection(db, "private_financial_movements"), orderBy("date", "desc"));
-    const unsubMov = onSnapshot(qMov, (snap) => {
-      const list = snap.docs.map(d => ({ id: d.id, ...d.data() } as PrivateMovement));
-      setMovements(list);
+    try {
+      const result = await fetchTabOnce(user.uid, user.role, "privfin:all", async () => {
+        const [movSnap, contSnap, catSnap] = await Promise.all([
+          getDocs(query(collection(db, "private_financial_movements"), orderBy("date", "desc"))),
+          getDocs(query(collection(db, "private_financial_contacts"), orderBy("name", "asc"))),
+          getDocs(query(collection(db, "private_financial_categories"), orderBy("name", "asc"))),
+        ]);
+
+        let catList = catSnap.docs.map(d => ({ id: d.id, ...d.data() } as PrivateCategory));
+        // Solo ejecutar seedInitialCategories si realmente está vacía la colección (evita 1 consulta solapada en cada visita)
+        if (catList.length === 0) {
+          await seedInitialCategories(user.email || "admin");
+          const reCatSnap = await getDocs(query(collection(db, "private_financial_categories"), orderBy("name", "asc")));
+          catList = reCatSnap.docs.map(d => ({ id: d.id, ...d.data() } as PrivateCategory));
+        }
+
+        return {
+          movements: movSnap.docs.map(d => ({ id: d.id, ...d.data() } as PrivateMovement)),
+          contacts: contSnap.docs.map(d => ({ id: d.id, ...d.data() } as PrivateContact)),
+          categories: catList,
+        };
+      });
+
+      setMovements(result.movements);
+      setContacts(result.contacts);
+      setCategories(result.categories);
+      setTabCache(user.uid, user.role, "privfin:all", result);
+    } catch (err) {
+      console.error("Error al cargar control financiero privado:", err);
+    } finally {
       setLoadingData(false);
-    }, (err) => {
-      console.error("Error al cargar movimientos privados:", err);
-      setLoadingData(false);
-    });
-
-    // Contactos
-    const qCont = query(collection(db, "private_financial_contacts"), orderBy("name", "asc"));
-    const unsubCont = onSnapshot(qCont, (snap) => {
-      setContacts(snap.docs.map(d => ({ id: d.id, ...d.data() } as PrivateContact)));
-    });
-
-    // Categorías
-    const qCat = query(collection(db, "private_financial_categories"), orderBy("name", "asc"));
-    const unsubCat = onSnapshot(qCat, (snap) => {
-      setCategories(snap.docs.map(d => ({ id: d.id, ...d.data() } as PrivateCategory)));
-    });
-
-    return () => {
-      unsubMov();
-      unsubCont();
-      unsubCat();
-    };
+    }
   }, [user]);
+
+  const refreshPrivateData = useCallback(() => {
+    invalidateTabCachePrefix(user?.uid, user?.role, "privfin:");
+    loadPrivateFinancialData(true);
+  }, [user?.uid, user?.role, loadPrivateFinancialData]);
+
+  useEffect(() => {
+    if (!user || user.role !== "admin") return;
+    loadPrivateFinancialData(false);
+  }, [user, loadPrivateFinancialData]);
+
+  // Revalidar al recuperar foco si expiró el TTL (sincroniza cambios desde otros dispositivos)
+  useEffect(() => {
+    if (!user || user.role !== "admin") return;
+    const onFocus = () => {
+      const cached = getTabCache(user.uid, user.role, "privfin:all");
+      if (!cached || Date.now() - cached.fetchedAt > PRIVFIN_TTL) {
+        loadPrivateFinancialData(false);
+      }
+    };
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [user, loadPrivateFinancialData]);
 
   // Lista de años disponibles para filtrar
   const availableYears = useMemo(() => {
@@ -288,13 +341,13 @@ export default function ControlFinancieroPrivadoPage() {
 
   // Movimientos para la tabla de historial con filtros aplicados
   const filteredHistory = useMemo(() => {
+    const q = searchQuery.toLowerCase().trim();
     return periodMovements.filter(m => {
       if (!showAnnulled && m.status === "ANULADO") return false;
       if (typeFilter !== "all" && m.type !== typeFilter) return false;
       if (categoryFilter !== "all" && m.category !== categoryFilter) return false;
 
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase().trim();
+      if (q) {
         const contact = (m.contactName || "").toLowerCase();
         const concept = (m.concept || "").toLowerCase();
         const ref = (m.reference || "").toLowerCase();
@@ -457,6 +510,23 @@ export default function ControlFinancieroPrivadoPage() {
 
     if (editingMovement) {
       payload.id = editingMovement.id;
+      // Evitar escritura innecesaria en Firestore si ningún campo cambió respecto al movimiento original
+      const unchanged =
+        editingMovement.type === payload.type &&
+        editingMovement.date === payload.date &&
+        (editingMovement.contactName || "") === payload.contactName &&
+        (editingMovement.concept || "") === payload.concept &&
+        Number(editingMovement.amount || 0) === payload.amount &&
+        (editingMovement.paymentMethod || "") === payload.paymentMethod &&
+        (editingMovement.bank || "") === (payload.bank || "") &&
+        (editingMovement.reference || "") === (payload.reference || "") &&
+        (editingMovement.category || "") === (payload.category || "") &&
+        (editingMovement.notes || "") === (payload.notes || "");
+      if (unchanged) {
+        setIsRegisterOpen(false);
+        resetForm();
+        return;
+      }
     }
 
     // 1. Verificación de duplicado (si no es actualización y no se forzó)
@@ -477,6 +547,7 @@ export default function ControlFinancieroPrivadoPage() {
     setSavingRecord(true);
     try {
       await savePrivateMovement(payload, user?.email || "admin");
+      refreshPrivateData();
       toast({ 
         title: editingMovement ? "Movimiento Actualizado" : "Movimiento Registrado", 
         description: `${formContact.toUpperCase()} - $${amountNum.toFixed(2)}` 
@@ -506,6 +577,7 @@ export default function ControlFinancieroPrivadoPage() {
 
     try {
       await annulPrivateMovement(annullingMovement.id, annulReason, user?.email || "admin");
+      refreshPrivateData();
       toast({ title: "Movimiento Anulado", description: "El registro ha sido excluido de los balances contables." });
       setAnnullingMovement(null);
       setAnnulReason("");
@@ -520,6 +592,7 @@ export default function ControlFinancieroPrivadoPage() {
     if (!newCatName.trim()) return;
     try {
       await addPrivateCategory(newCatName, user?.email || "admin");
+      refreshPrivateData();
       setFormCategory(newCatName.trim());
       setNewCatName("");
       setIsNewCatModalOpen(false);
@@ -771,8 +844,8 @@ export default function ControlFinancieroPrivadoPage() {
                 <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                 <Input 
                   placeholder="Buscar por cliente, proveedor, concepto, referencia..."
-                  value={searchQuery}
-                  onChange={e => setSearchQuery(e.target.value)}
+                  value={inputSearchQuery}
+                  onChange={e => setInputSearchQuery(e.target.value)}
                   className="pl-10 h-10 rounded-xl bg-background border-border text-xs font-bold erp-input"
                 />
               </div>

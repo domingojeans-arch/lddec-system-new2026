@@ -58,6 +58,7 @@ import {
   serverTimestamp 
 } from "firebase/firestore";
 import { useAuth } from "@/hooks/use-auth";
+import { getTabCache, setTabCache, invalidateTabCachePrefix, fetchTabOnce } from "@/lib/tab-session-cache";
 import { cn } from "@/lib/utils";
 
 /**
@@ -142,37 +143,52 @@ export default function FaltantesPage() {
   const YEARS = [2025, 2026, 2027];
 
   useEffect(() => {
-    if (!db) return;
-    setLoading(true);
+    if (!db || !user) return;
+    const cacheKey = `faltantes:${selectedYear}-${selectedMonth}`;
+    const TTL = 60 * 1000;
 
+    const cached = getTabCache<{ entries: any[]; outputs: any[] }>(user.uid, user.role, cacheKey);
+    if (cached) {
+      setEntries(cached.data.entries);
+      setOutputs(cached.data.outputs);
+      setLoading(false);
+      if (Date.now() - cached.fetchedAt <= TTL) {
+        return;
+      }
+    } else {
+      setLoading(true);
+    }
+
+    let cancelled = false;
     const fromDate = new Date(selectedYear, selectedMonth, 1);
     const toDateObj = new Date(selectedYear, selectedMonth + 1, 0, 23, 59, 59);
-
     const tsFrom = Timestamp.fromDate(fromDate);
     const tsTo = Timestamp.fromDate(toDateObj);
 
-    const loadFaltantesData = async () => {
-      setLoading(true);
-      try {
-        const qEntries = query(collection(db, "entries"), where("date", ">=", tsFrom), where("date", "<=", tsTo));
-        const qOutputs = query(collection(db, "outputs"), where("date", ">=", tsFrom));
+    fetchTabOnce(user.uid, user.role, cacheKey, async () => {
+      const qEntries = query(collection(db, "entries"), where("date", ">=", tsFrom), where("date", "<=", tsTo));
+      const qOutputs = query(collection(db, "outputs"), where("date", ">=", tsFrom));
+      const [entriesSnap, outputsSnap] = await Promise.all([
+        getDocs(qEntries),
+        getDocs(qOutputs)
+      ]);
+      return {
+        entries: entriesSnap.docs.map(d => ({ id: d.id, ...d.data() })),
+        outputs: outputsSnap.docs.map(d => ({ id: d.id, ...d.data() })),
+      };
+    }).then((res) => {
+      if (cancelled) return;
+      setEntries(res.entries);
+      setOutputs(res.outputs);
+      setTabCache(user.uid, user.role, cacheKey, res);
+    }).catch((err) => {
+      console.warn("Error cargando faltantes acotados:", err);
+    }).finally(() => {
+      if (!cancelled) setLoading(false);
+    });
 
-        const [entriesSnap, outputsSnap] = await Promise.all([
-          getDocs(qEntries),
-          getDocs(qOutputs)
-        ]);
-
-        setEntries(entriesSnap.docs.map(d => ({ id: d.id, ...d.data() })));
-        setOutputs(outputsSnap.docs.map(d => ({ id: d.id, ...d.data() })));
-      } catch (err) {
-        console.warn("Error cargando faltantes acotados:", err);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    loadFaltantesData();
-  }, [selectedMonth, selectedYear]);
+    return () => { cancelled = true; };
+  }, [selectedMonth, selectedYear, user]);
   const faltantesData = useMemo(() => {
     const results: any[] = [];
 
@@ -409,6 +425,7 @@ export default function FaltantesPage() {
       });
       
       await updateDoc(entryRef, { lotes: updatedLotes, updatedAt: serverTimestamp() });
+      invalidateTabCachePrefix(user?.uid, user?.role, "faltantes:");
       toast({ 
         title: "Resolución Revertida", 
         description: `El lote ${item.loteId} ha sido devuelto a la lista de faltantes.` 
@@ -519,6 +536,7 @@ export default function FaltantesPage() {
       batch.update(entryRef, { lotes: updatedLotes, updatedAt: serverTimestamp() });
 
       await batch.commit();
+      invalidateTabCachePrefix(user?.uid, user?.role, "faltantes:");
       toast({ 
         title: "Faltante Resuelto", 
         description: resForm.tipoResolucion === "falla" 

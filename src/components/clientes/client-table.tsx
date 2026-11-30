@@ -61,7 +61,12 @@ const classificationMap = {
   temporal: { label: "Temporal / Muestra", color: "bg-amber-500/10 text-amber-700 dark:text-amber-400" },
 };
 
-export function ClientTable({ clients, allClients, onEdit, onView, onPrint, onDelete, hideFinancials = false, canDelete = true }: ClientTableProps) {
+function SortIcon({ colKey, sortKey, sortDir }: { colKey: string; sortKey: string; sortDir: "asc" | "desc" }) {
+  if (sortKey !== colKey) return <ChevronsUpDown className="h-3 w-3 ml-1 opacity-30" />;
+  return sortDir === "asc" ? <ArrowUp className="h-3 w-3 ml-1 text-primary" /> : <ArrowDown className="h-3 w-3 ml-1 text-primary" />;
+}
+
+export const ClientTable = React.memo(function ClientTable({ clients, allClients, onEdit, onView, onPrint, onDelete, hideFinancials = false, canDelete = true }: ClientTableProps) {
   const { user } = useAuth();
   const isAdmin = user?.role === "admin";
   const [resetModalClient, setResetModalClient] = useState<Client | null>(null);
@@ -91,11 +96,6 @@ export function ClientTable({ clients, allClients, onEdit, onView, onPrint, onDe
     }
   };
 
-  const SortIcon = ({ colKey }: { colKey: string }) => {
-    if (sortKey !== colKey) return <ChevronsUpDown className="h-3 w-3 ml-1 opacity-30" />;
-    return sortDir === "asc" ? <ArrowUp className="h-3 w-3 ml-1 text-primary" /> : <ArrowDown className="h-3 w-3 ml-1 text-primary" />;
-  };
-
   const sortedClients = useMemo(() => {
     return [...clients].sort((a, b) => {
       let valA: any = a[sortKey as keyof Client] || "";
@@ -120,17 +120,17 @@ export function ClientTable({ clients, allClients, onEdit, onView, onPrint, onDe
         <TableHeader className="bg-muted/50">
           <TableRow className="border-b border-border hover:bg-transparent">
             <TableHead onClick={() => handleSort("idNumber")} className="cursor-pointer text-[11px] font-black uppercase tracking-widest text-muted-foreground py-5 pl-8">
-              <div className="flex items-center">Identificación <SortIcon colKey="idNumber" /></div>
+              <div className="flex items-center">Identificación <SortIcon colKey="idNumber" sortKey={sortKey} sortDir={sortDir} /></div>
             </TableHead>
             <TableHead onClick={() => handleSort("lastName")} className="cursor-pointer text-[11px] font-black uppercase tracking-widest text-muted-foreground">
-              <div className="flex items-center">Socio / Razón Social <SortIcon colKey="lastName" /></div>
+              <div className="flex items-center">Socio / Razón Social <SortIcon colKey="lastName" sortKey={sortKey} sortDir={sortDir} /></div>
             </TableHead>
             {!hideFinancials && <TableHead className="text-[11px] font-black uppercase tracking-widest text-muted-foreground">Clasificación</TableHead>}
             <TableHead className="text-[11px] font-black uppercase tracking-widest text-muted-foreground">Contacto</TableHead>
             {hideFinancials && <TableHead className="text-[11px] font-black uppercase tracking-widest text-muted-foreground">Dirección</TableHead>}
             {!hideFinancials && (
               <TableHead onClick={() => handleSort("baseDebt")} className="cursor-pointer text-right text-[11px] font-black uppercase tracking-widest text-muted-foreground">
-                <div className="flex items-center justify-end">Saldo Base <SortIcon colKey="baseDebt" /></div>
+                <div className="flex items-center justify-end">Saldo Base <SortIcon colKey="baseDebt" sortKey={sortKey} sortDir={sortDir} /></div>
               </TableHead>
             )}
             <TableHead className="text-right pr-8 text-[11px] font-black uppercase tracking-widest text-muted-foreground">Acciones</TableHead>
@@ -281,4 +281,4 @@ export function ClientTable({ clients, allClients, onEdit, onView, onPrint, onDe
       )}
     </div>
   );
-}
+});

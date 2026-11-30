@@ -47,6 +47,7 @@ import { format, parseISO, isValid } from "date-fns";
 import { es } from "date-fns/locale";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/hooks/use-auth";
+import { getTabCache, setTabCache, fetchTabOnce } from "@/lib/tab-session-cache";
 
 const ALL_REPORT_TYPES = [
   "Resumen Operativo Mes a Mes",
@@ -133,22 +134,47 @@ export function ReportGeneratorPanel({ clients }: ReportGeneratorPanelProps) {
     }
   }, [reportTypes, filters.type]);
 
-  // Cargar catálogos dinámicos para filtros especializados
+  // Cargar catálogos dinámicos bajo demanda y con caché (solo cuando se selecciona el reporte que los usa; sin onSnapshot permanente)
   useEffect(() => {
-    if (!db) return;
-    const unsubs = [
-      onSnapshot(collection(db, "trabajadores_manualidades"), (snap) => {
-        setOperators(snap.docs.map(d => String(d.data().nombre).toUpperCase()).sort());
-      }),
-      onSnapshot(collection(db, "quimicos_procesos_maestro"), (snap) => {
-        const unique = Array.from(new Set(snap.docs.map(d => normalizeSustancia(d.data().sustancia)))).sort();
-        setChemicals(unique);
-      })
-    ];
-    return () => unsubs.forEach(fn => fn());
-  }, []);
+    if (!db || !user) return;
+    let cancelled = false;
+    const TTL = 10 * 60 * 1000;
+
+    if (filters.type === "Liquidación de Pagos a Operarios") {
+      const cached = getTabCache<string[]>(user.uid, user.role, "informes:operators");
+      if (cached) {
+        setOperators(cached.data);
+        if (Date.now() - cached.fetchedAt <= TTL) return;
+      }
+      fetchTabOnce(user.uid, user.role, "informes:operators", async () => {
+        const snap = await getDocs(collection(db, "trabajadores_manualidades"));
+        return snap.docs.map(d => String(d.data().nombre).toUpperCase()).sort();
+      }).then((list) => {
+        if (cancelled) return;
+        setOperators(list);
+        setTabCache(user.uid, user.role, "informes:operators", list);
+      }).catch(() => {});
+    } else if (filters.type.includes("Químicos")) {
+      const cached = getTabCache<string[]>(user.uid, user.role, "informes:chemicals");
+      if (cached) {
+        setChemicals(cached.data);
+        if (Date.now() - cached.fetchedAt <= TTL) return;
+      }
+      fetchTabOnce(user.uid, user.role, "informes:chemicals", async () => {
+        const snap = await getDocs(collection(db, "quimicos_procesos_maestro"));
+        return Array.from(new Set(snap.docs.map(d => normalizeSustancia(d.data().sustancia)))).sort();
+      }).then((list) => {
+        if (cancelled) return;
+        setChemicals(list);
+        setTabCache(user.uid, user.role, "informes:chemicals", list);
+      }).catch(() => {});
+    }
+
+    return () => { cancelled = true; };
+  }, [filters.type, user]);
 
   const handleGenerate = async () => {
+    if (loading) return;
     if ((filters.type === "Estado de Cuenta Semanal por Cliente" || filters.type === "Estado de Cuenta Detallado (Formato Contable)") && filters.clientId === "all") {
       toast({ variant: "destructive", title: "Seleccione un socio industrial para generar el estado de cuenta." });
       return;

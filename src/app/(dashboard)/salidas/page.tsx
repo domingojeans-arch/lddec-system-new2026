@@ -82,7 +82,6 @@ import {
   writeBatch, 
   Timestamp,
   limit,
-  onSnapshot,
   orderBy,
   serverTimestamp,
   deleteDoc,
@@ -91,6 +90,7 @@ import {
   or
 } from "firebase/firestore";
 import { useAuth } from "@/hooks/use-auth";
+import { getTabCache, setTabCache, invalidateTabCachePrefix, fetchTabOnce } from "@/lib/tab-session-cache";
 import { cn } from "@/lib/utils";
 import { OutputDetail } from "@/components/salidas/output-detail";
 import { format, parseISO, isValid } from "date-fns";
@@ -197,27 +197,29 @@ const normalizarSalida = (item: any, origen: string) => {
   return { id: item.id, numeroSalida, fecha: fechaDate, fechaMs, socioIndustrial, prendas, origenColeccion: origen, raw: item };
 };
 
-// Caché en memoria para colecciones históricas legadas (salidas, muestras) para evitar lecturas masivas redundantes
-let legacyDispatchesCache: { docs: any[]; timestamp: number } | null = null;
-
-async function getLegacyDispatches(): Promise<any[]> {
-  const now = Date.now();
-  if (legacyDispatchesCache && (now - legacyDispatchesCache.timestamp < 10 * 60 * 1000)) {
-    return legacyDispatchesCache.docs;
+// Caché en memoria aislada por usuario/rol para colecciones históricas legadas (salidas, muestras)
+async function getLegacyDispatches(uid?: string | null, role?: string | null): Promise<any[]> {
+  const TTL = 10 * 60 * 1000;
+  const cached = getTabCache<any[]>(uid, role, "salidas:legacy");
+  if (cached && Date.now() - cached.fetchedAt < TTL) {
+    return cached.data;
   }
   try {
-    const [salsSnap, muesSnap] = await Promise.all([
-      getDocs(collection(db, "salidas")),
-      getDocs(collection(db, "muestras"))
-    ]);
-    const docs: any[] = [];
-    salsSnap.forEach(d => docs.push({ id: d.id, ...d.data() }));
-    muesSnap.forEach(d => docs.push({ id: d.id, ...d.data() }));
-    legacyDispatchesCache = { docs, timestamp: now };
+    const docs = await fetchTabOnce(uid, role, "salidas:legacy", async () => {
+      const [salsSnap, muesSnap] = await Promise.all([
+        getDocs(collection(db, "salidas")),
+        getDocs(collection(db, "muestras"))
+      ]);
+      const list: any[] = [];
+      salsSnap.forEach(d => list.push({ id: d.id, ...d.data() }));
+      muesSnap.forEach(d => list.push({ id: d.id, ...d.data() }));
+      return list;
+    });
+    setTabCache(uid, role, "salidas:legacy", docs);
     return docs;
   } catch (err) {
     console.warn("Error cargando caché de salidas históricas:", err);
-    return legacyDispatchesCache ? legacyDispatchesCache.docs : [];
+    return cached ? cached.data : [];
   }
 }
 
@@ -249,18 +251,28 @@ export default function SalidasPage() {
   
   const [editingDoc, setEditingDoc] = useState<{ id: string, collection: string, createdAt: any } | null>(null);
 
-  const [outputsRaw, setOutputsRaw] = useState<any[]>([]);
-  const [salidasRaw, setSalidasRaw] = useState<any[]>([]);
-  const [muestrasRaw, setMuestrasRaw] = useState<any[]>([]);
-  const [tableSearch, setTableSearch] = useState("");
-  const [loadingHistory, setLoadingHistory] = useState(true);
-  
   const [dateFrom, setDateFrom] = useState(() => {
     const d = new Date();
     d.setDate(1);
     return d.toISOString().split('T')[0];
   });
   const [dateTo, setDateTo] = useState(() => new Date().toISOString().split('T')[0]);
+
+  const initialRangeKey = `salidas:range:${dateFrom}|${dateTo}`;
+  const _initRange = getTabCache<{ outputsRaw: any[]; salidasRaw: any[]; muestrasRaw: any[] }>(user?.uid, user?.role, initialRangeKey);
+
+  const [outputsRaw, setOutputsRaw] = useState<any[]>(() => _initRange?.data.outputsRaw ?? []);
+  const [salidasRaw, setSalidasRaw] = useState<any[]>(() => _initRange?.data.salidasRaw ?? []);
+  const [muestrasRaw, setMuestrasRaw] = useState<any[]>(() => _initRange?.data.muestrasRaw ?? []);
+  const [inputTableSearch, setInputTableSearch] = useState("");
+  const [tableSearch, setTableSearch] = useState("");
+  const [loadingHistory, setLoadingHistory] = useState(!_initRange);
+
+  // Debounce de búsqueda para evitar 3-4 consultas a Firestore por cada tecla presionada
+  useEffect(() => {
+    const timer = setTimeout(() => setTableSearch(inputTableSearch), 350);
+    return () => clearTimeout(timer);
+  }, [inputTableSearch]);
 
   // Estados para controlar los Popovers de calendario
   const [isFromOpen, setIsFromOpen] = useState(false);
@@ -273,114 +285,152 @@ export default function SalidasPage() {
   const [isSaving, setIsSaving] = useState(false);
   const [viewingOutput, setViewingOutput] = useState<any>(null);
 
-  const loadHistory = useCallback(async () => {
+  const loadHistory = useCallback(async (force: boolean | unknown = false) => {
     if (!db) return;
-    setLoadingHistory(true);
+    const isForced = force === true;
+    const term = tableSearch.trim().toUpperCase();
+    const rangeKey = `salidas:range:${dateFrom}|${dateTo}`;
+    const RANGE_TTL = 60 * 1000;
+
+    if (!term && !isForced) {
+      const cached = getTabCache<{ outputsRaw: any[]; salidasRaw: any[]; muestrasRaw: any[] }>(user?.uid, user?.role, rangeKey);
+      if (cached) {
+        setOutputsRaw(cached.data.outputsRaw);
+        setSalidasRaw(cached.data.salidasRaw);
+        setMuestrasRaw(cached.data.muestrasRaw);
+        setLoadingHistory(false);
+        if (Date.now() - cached.fetchedAt <= RANGE_TTL) {
+          return;
+        }
+      } else {
+        setLoadingHistory(true);
+      }
+    } else {
+      setLoadingHistory(true);
+    }
+
     try {
-      const term = tableSearch.trim().toUpperCase();
       let snapOutputs, snapSalidas, snapMuestras;
 
       if (term) {
-        // Si hay término de búsqueda, ignoramos fechas y buscamos directo por guía o cliente
-        // Firestore procesará el 'or' siempre que no tenga 'orderBy' que rompa los índices por defecto.
-        const qOutputs = query(collection(db, "outputs"), or(
-          where("numeroSalida", "==", term),
-          where("containedClientNames", "array-contains", term)
-        ), limit(100));
+        const res = await fetchTabOnce(user?.uid, user?.role, `salidas:search:${term}`, async () => {
+          const qOutputs = query(collection(db, "outputs"), or(
+            where("numeroSalida", "==", term),
+            where("containedClientNames", "array-contains", term)
+          ), limit(100));
 
-        const qSalidas = query(collection(db, "salidas"), or(
-          where("numeroSalida", "==", term),
-          where("numeroGuia", "==", term),
-          where("clienteNombre", "==", term),
-          where("clientName", "==", term)
-        ), limit(100));
+          const qSalidas = query(collection(db, "salidas"), or(
+            where("numeroSalida", "==", term),
+            where("numeroGuia", "==", term),
+            where("clienteNombre", "==", term),
+            where("clientName", "==", term)
+          ), limit(100));
 
-        const qMuestras = query(collection(db, "muestras"), or(
-          where("numeroSalida", "==", term),
-          where("numero", "==", term),
-          where("cliente", "==", term)
-        ), limit(100));
+          const qMuestras = query(collection(db, "muestras"), or(
+            where("numeroSalida", "==", term),
+            where("numero", "==", term),
+            where("cliente", "==", term)
+          ), limit(100));
 
-        const [resOutputs, resSalidas, resMuestras] = await Promise.all([
-          getDocs(qOutputs),
-          getDocs(qSalidas),
-          getDocs(qMuestras)
-        ]);
-        
-        snapOutputs = resOutputs;
-        snapSalidas = resSalidas;
-        snapMuestras = resMuestras;
-
-        // Intentar buscar también por el ID del documento si no hubo resultados en outputs (por si el ID es la guía)
-        if (snapOutputs.empty) {
-          const docRef = doc(db, "outputs", term);
-          const docSnap = await getDoc(docRef);
-          if (docSnap.exists()) {
-            setOutputsRaw([{ id: docSnap.id, ...docSnap.data() }]);
-          } else {
-            setOutputsRaw([]);
-          }
-        } else {
-          setOutputsRaw(snapOutputs.docs.map((d: any) => ({ id: d.id, ...d.data() })));
-        }
-
-        setSalidasRaw(snapSalidas.docs.map((d: any) => ({ id: d.id, ...d.data() })));
-        setMuestrasRaw(snapMuestras.docs.map((d: any) => ({ id: d.id, ...d.data() })));
-
-      } else {
-        // Lógica estándar con fechas
-        const fromTs = Timestamp.fromDate(new Date(dateFrom + "T00:00:00"));
-        const toTs = Timestamp.fromDate(new Date(dateTo + "T23:59:59"));
-
-        const qOutputs = query(collection(db, "outputs"), where("date", ">=", fromTs), where("date", "<=", toTs), orderBy("date", "desc"), limit(50));
-        const qSalidas = query(collection(db, "salidas"), where("fechaSalida", ">=", fromTs), where("fechaSalida", "<=", toTs), orderBy("fechaSalida", "desc"), limit(50));
-        const qMuestras = query(collection(db, "muestras"), where("fecha", ">=", fromTs), where("fecha", "<=", toTs), orderBy("fecha", "desc"), limit(50));
-
-        let resOutputs, resSalidas, resMuestras;
-        try {
-          [resOutputs, resSalidas, resMuestras] = await Promise.all([
+          const [resOutputs, resSalidas, resMuestras] = await Promise.all([
             getDocs(qOutputs),
             getDocs(qSalidas),
             getDocs(qMuestras)
           ]);
-        } catch (errQ) {
-          console.warn("[Salidas] Fallback a consulta acotada por fecha:", errQ);
-          const fallbackOutputs = query(collection(db, "outputs"), where("date", ">=", fromTs), where("date", "<=", toTs), limit(50));
-          const fallbackSalidas = query(collection(db, "salidas"), where("fechaSalida", ">=", fromTs), where("fechaSalida", "<=", toTs), limit(50));
-          const fallbackMuestras = query(collection(db, "muestras"), where("fecha", ">=", fromTs), where("fecha", "<=", toTs), limit(50));
-          [resOutputs, resSalidas, resMuestras] = await Promise.all([
-            getDocs(fallbackOutputs),
-            getDocs(fallbackSalidas),
-            getDocs(fallbackMuestras)
-          ]);
-        }
 
-        setOutputsRaw(resOutputs.docs.map((d: any) => ({ id: d.id, ...d.data() })));
-        setSalidasRaw(resSalidas.docs.map((d: any) => ({ id: d.id, ...d.data() })));
-        setMuestrasRaw(resMuestras.docs.map((d: any) => ({ id: d.id, ...d.data() })));
+          let nextOutputs: any[] = [];
+          if (resOutputs.empty) {
+            const docRef = doc(db, "outputs", term);
+            const docSnap = await getDoc(docRef);
+            if (docSnap.exists()) {
+              nextOutputs = [{ id: docSnap.id, ...docSnap.data() }];
+            }
+          } else {
+            nextOutputs = resOutputs.docs.map((d: any) => ({ id: d.id, ...d.data() }));
+          }
+
+          return {
+            outputsRaw: nextOutputs,
+            salidasRaw: resSalidas.docs.map((d: any) => ({ id: d.id, ...d.data() })),
+            muestrasRaw: resMuestras.docs.map((d: any) => ({ id: d.id, ...d.data() })),
+          };
+        });
+
+        setOutputsRaw(res.outputsRaw);
+        setSalidasRaw(res.salidasRaw);
+        setMuestrasRaw(res.muestrasRaw);
+      } else {
+        const res = await fetchTabOnce(user?.uid, user?.role, rangeKey, async () => {
+          const fromTs = Timestamp.fromDate(new Date(dateFrom + "T00:00:00"));
+          const toTs = Timestamp.fromDate(new Date(dateTo + "T23:59:59"));
+
+          const qOutputs = query(collection(db, "outputs"), where("date", ">=", fromTs), where("date", "<=", toTs), orderBy("date", "desc"), limit(50));
+          const qSalidas = query(collection(db, "salidas"), where("fechaSalida", ">=", fromTs), where("fechaSalida", "<=", toTs), orderBy("fechaSalida", "desc"), limit(50));
+          const qMuestras = query(collection(db, "muestras"), where("fecha", ">=", fromTs), where("fecha", "<=", toTs), orderBy("fecha", "desc"), limit(50));
+
+          let resOutputs, resSalidas, resMuestras;
+          try {
+            [resOutputs, resSalidas, resMuestras] = await Promise.all([
+              getDocs(qOutputs),
+              getDocs(qSalidas),
+              getDocs(qMuestras)
+            ]);
+          } catch (errQ) {
+            console.warn("[Salidas] Fallback a consulta acotada por fecha:", errQ);
+            const fallbackOutputs = query(collection(db, "outputs"), where("date", ">=", fromTs), where("date", "<=", toTs), limit(50));
+            const fallbackSalidas = query(collection(db, "salidas"), where("fechaSalida", ">=", fromTs), where("fechaSalida", "<=", toTs), limit(50));
+            const fallbackMuestras = query(collection(db, "muestras"), where("fecha", ">=", fromTs), where("fecha", "<=", toTs), limit(50));
+            [resOutputs, resSalidas, resMuestras] = await Promise.all([
+              getDocs(fallbackOutputs),
+              getDocs(fallbackSalidas),
+              getDocs(fallbackMuestras)
+            ]);
+          }
+
+          return {
+            outputsRaw: resOutputs.docs.map((d: any) => ({ id: d.id, ...d.data() })),
+            salidasRaw: resSalidas.docs.map((d: any) => ({ id: d.id, ...d.data() })),
+            muestrasRaw: resMuestras.docs.map((d: any) => ({ id: d.id, ...d.data() })),
+          };
+        });
+
+        setOutputsRaw(res.outputsRaw);
+        setSalidasRaw(res.salidasRaw);
+        setMuestrasRaw(res.muestrasRaw);
+        setTabCache(user?.uid, user?.role, rangeKey, res);
       }
+      void snapOutputs; void snapSalidas; void snapMuestras;
     } catch (error) {
       console.warn("Error cargando historial de salidas:", error);
     } finally {
       setLoadingHistory(false);
     }
-  }, [dateFrom, dateTo, tableSearch]);
+  }, [dateFrom, dateTo, tableSearch, user?.uid, user?.role]);
 
   useEffect(() => {
-    loadHistory();
+    loadHistory(false);
   }, [loadHistory]);
 
+  // Carga bajo demanda de clientes (solo cuando el usuario abre el formulario de Lote Manual; sin onSnapshot permanente)
   useEffect(() => {
-    if (!db) return;
-    const unsub = onSnapshot(collection(db, "clients"), (snap) => {
-      setClients(
-        snap.docs
-          .map(d => ({ id: d.id, ...d.data() }))
-          .sort((a: any, b: any) => (a.name || a.nombre || "").localeCompare(b.name || b.nombre || ""))
-      );
-    });
-    return () => unsub();
-  }, []);
+    if (!db || !isManualFormOpen) return;
+    let cancelled = false;
+    const cached = getTabCache<any[]>(user?.uid, user?.role, "salidas:clients");
+    if (cached && clients.length === 0) {
+      setClients(cached.data);
+    }
+    fetchTabOnce(user?.uid, user?.role, "salidas:clients", async () => {
+      const snap = await getDocs(collection(db, "clients"));
+      return snap.docs
+        .map(d => ({ id: d.id, ...d.data() }))
+        .sort((a: any, b: any) => (a.name || a.nombre || "").localeCompare(b.name || b.nombre || ""));
+    }).then((list) => {
+      if (cancelled) return;
+      setClients(list);
+      setTabCache(user?.uid, user?.role, "salidas:clients", list);
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [isManualFormOpen, user?.uid, user?.role, clients.length]);
 
   const recentOutputs = useMemo(() => {
     const allNormalized = [...outputsRaw.map(x => normalizarSalida(x, "outputs")), ...salidasRaw.map(x => normalizarSalida(x, "salidas")), ...muestrasRaw.map(x => normalizarSalida(x, "muestras"))];
@@ -389,9 +439,9 @@ export default function SalidasPage() {
   }, [outputsRaw, salidasRaw, muestrasRaw]);
 
   const filteredHistory = useMemo(() => {
-    let list = [...recentOutputs];
-    if (tableSearch) list = list.filter(o => o.numeroSalida.toLowerCase().includes(tableSearch.toLowerCase()) || o.socioIndustrial.toLowerCase().includes(tableSearch.toLowerCase()));
-    return list;
+    const term = tableSearch.trim().toLowerCase();
+    if (!term) return recentOutputs;
+    return recentOutputs.filter(o => o.numeroSalida.toLowerCase().includes(term) || o.socioIndustrial.toLowerCase().includes(term));
   }, [recentOutputs, tableSearch]);
 
   const getLotDispatchHistory = async (lotTerm: string, clientName?: string, currentEditingId?: string) => {
@@ -420,7 +470,7 @@ export default function SalidasPage() {
 
     // 3. Revisión de colecciones históricas legadas (salidas, muestras) usando memoria en caché (ultrarrápido, 0 costo)
     try {
-      const legacyDocs = await getLegacyDispatches();
+      const legacyDocs = await getLegacyDispatches(user?.uid, user?.role);
       legacyDocs.forEach(d => {
         const items = d.itemsDispatched || d.lotes || d.raw?.itemsDispatched || [];
         const hasLot = items.some((it: any) => getVisibleLotName(it) === termUpper);
@@ -1022,6 +1072,10 @@ export default function SalidasPage() {
       });
 
       await batch.commit();
+      invalidateTabCachePrefix(user?.uid, user?.role, "salidas:range:");
+      if (editingDoc && editingDoc.collection !== "outputs") {
+        invalidateTabCachePrefix(user?.uid, user?.role, "salidas:legacy");
+      }
 
       // Actualización optimista inmediata en la tabla local
       const savedDate = guideInfo.fecha ? new Date(guideInfo.fecha + "T12:00:00") : new Date();
@@ -1041,7 +1095,7 @@ export default function SalidasPage() {
       setIsSampleModalOpen(false);
 
       // Recarga asíncrona en segundo plano sin bloquear la experiencia del usuario
-      loadHistory().catch(err => console.warn("Error refrescando historial tras guardar:", err));
+      loadHistory(true).catch(err => console.warn("Error refrescando historial tras guardar:", err));
     } catch (e: any) { 
       console.error("Error al guardar salida:", e);
       toast({ variant: "destructive", title: "Error al guardar", description: e.message || "Revisa la consola para más detalles." });
@@ -1339,7 +1393,7 @@ export default function SalidasPage() {
               <Label className="text-[10px] font-black uppercase text-muted-foreground tracking-widest ml-1">Buscador Guía / Cliente</Label>
               <div className="relative">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                <Input placeholder="Buscar..." className="pl-10 erp-input h-11" value={tableSearch} onChange={e => setTableSearch(e.target.value)} />
+                <Input placeholder="Buscar..." className="pl-10 erp-input h-11" value={inputTableSearch} onChange={e => setInputTableSearch(e.target.value)} />
               </div>
             </div>
 
@@ -1387,7 +1441,7 @@ export default function SalidasPage() {
 
             <div className="lg:col-span-2 flex items-end">
               <Button 
-                onClick={loadHistory} 
+                onClick={() => loadHistory(true)} 
                 disabled={loadingHistory}
                 className="h-11 px-8 bg-muted hover:bg-muted/80 text-foreground font-black text-[10px] uppercase tracking-widest gap-2 rounded-xl border border-border w-full lg:w-auto"
               >
@@ -1467,7 +1521,7 @@ export default function SalidasPage() {
                                 <AlertDialogCancel className="flex-1 rounded-xl h-10 text-xs font-bold uppercase">No</AlertDialogCancel>
                                 <AlertDialogAction 
                                   onClick={async () => { 
-                                    try { await deleteDoc(doc(db, out.origenColeccion, out.id)); toast({ title: "Registro Anulado" }); loadHistory(); } catch(e){} 
+                                    try { await deleteDoc(doc(db, out.origenColeccion, out.id)); invalidateTabCachePrefix(user?.uid, user?.role, "salidas:range:"); if (out.origenColeccion !== "outputs") invalidateTabCachePrefix(user?.uid, user?.role, "salidas:legacy"); toast({ title: "Registro Anulado" }); loadHistory(true); } catch(e){} 
                                   }} 
                                   className="flex-1 bg-red-600 text-white rounded-xl h-10 text-xs font-bold uppercase"
                                 >

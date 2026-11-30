@@ -83,6 +83,7 @@ import {
 } from "firebase/firestore";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/hooks/use-auth";
+import { getTabCache, setTabCache, invalidateTabCachePrefix, fetchTabOnce } from "@/lib/tab-session-cache";
 import { SystemRole } from "@/types/lddec";
 import JSZip from "jszip";
 import { saveAs } from "file-saver";
@@ -197,14 +198,29 @@ export default function MantenimientoPage() {
   const [isConfirmDialogOpen, setIsConfirmDialogOpen] = useState(false);
   const [confirmInput, setConfirmInput] = useState("");
 
-  // --- MOTOR DE CARGA (getDocs) ---
-  const loadUsers = async () => {
+  // --- MOTOR DE CARGA (getDocs con caché en memoria por usuario/rol, TTL 5 min, deduplicado) ---
+  const MANT_TTL = 5 * 60 * 1000;
+
+  const loadUsers = async (force: boolean | unknown = true) => {
     if (!db) return;
+    const isForced = force !== false;
+    if (!isForced) {
+      const cached = getTabCache<any[]>(user?.uid, user?.role, "mant:users");
+      if (cached) {
+        setUsers(cached.data);
+        setLoadingUsers(false);
+        if (Date.now() - cached.fetchedAt <= MANT_TTL) return;
+      }
+    }
     setLoadingUsers(true);
     try {
-      const snap = await getDocs(collection(db, "roles_usuarios"));
-      const list = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-      setUsers((list as any[]).sort((a,b) => (a.nombre||"").localeCompare(b.nombre||"")));
+      const sorted = await fetchTabOnce(user?.uid, user?.role, "mant:users", async () => {
+        const snap = await getDocs(collection(db, "roles_usuarios"));
+        const list = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+        return (list as any[]).sort((a,b) => (a.nombre||"").localeCompare(b.nombre||""));
+      });
+      setUsers(sorted);
+      setTabCache(user?.uid, user?.role, "mant:users", sorted);
     } catch (e) {
       console.error("Error loading users:", e);
     } finally {
@@ -212,49 +228,140 @@ export default function MantenimientoPage() {
     }
   };
 
-  const loadCatalogoProcesos = async () => {
+  const loadCatalogoProcesos = async (force: boolean | unknown = true) => {
     if (!db) return;
+    const isForced = force !== false;
+    if (!isForced) {
+      const cached = getTabCache<any[]>(user?.uid, user?.role, "mant:procesos");
+      if (cached) {
+        setMantenimientoProcesos(cached.data);
+        setLoadingProcs(false);
+        if (Date.now() - cached.fetchedAt <= MANT_TTL) return;
+      }
+    }
     setLoadingProcs(true);
     try {
-      const q = query(collection(db, "procesos_tecnicos"), where("active", "==", true), orderBy("name", "asc"));
-      const snap = await getDocs(q);
-      setMantenimientoProcesos(snap.docs.map(d => ({ id: d.id, ...d.data() })));
+      const list = await fetchTabOnce(user?.uid, user?.role, "mant:procesos", async () => {
+        const q = query(collection(db, "procesos_tecnicos"), where("active", "==", true), orderBy("name", "asc"));
+        const snap = await getDocs(q);
+        return snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      });
+      setMantenimientoProcesos(list);
+      setTabCache(user?.uid, user?.role, "mant:procesos", list);
     } catch (e) { console.error(e); } finally { setLoadingProcs(false); }
   };
 
-  const loadCatalogoPrendas = async () => {
+  const loadCatalogoPrendas = async (force: boolean | unknown = true) => {
     if (!db) return;
+    const isForced = force !== false;
+    if (!isForced) {
+      const cached = getTabCache<any[]>(user?.uid, user?.role, "mant:prendas");
+      if (cached) {
+        setCatalogoPrendas(cached.data);
+        setLoadingPrendas(false);
+        if (Date.now() - cached.fetchedAt <= MANT_TTL) return;
+      }
+    }
     setLoadingPrendas(true);
     try {
-      const q = query(collection(db, "catalogo_prendas"), where("active", "==", true), orderBy("name", "asc"));
-      const snap = await getDocs(q);
-      setCatalogoPrendas(snap.docs.map(d => ({ id: d.id, ...d.data() })));
+      const list = await fetchTabOnce(user?.uid, user?.role, "mant:prendas", async () => {
+        const q = query(collection(db, "catalogo_prendas"), where("active", "==", true), orderBy("name", "asc"));
+        const snap = await getDocs(q);
+        return snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      });
+      setCatalogoPrendas(list);
+      setTabCache(user?.uid, user?.role, "mant:prendas", list);
     } catch (e) { console.error(e); } finally { setLoadingPrendas(false); }
   };
 
-  const loadCatalogoManualidades = async () => {
+  const loadCatalogoManualidades = async (force: boolean | unknown = true) => {
     if (!db) return;
+    const isForced = force !== false;
+    if (!isForced) {
+      const cached = getTabCache<any[]>(user?.uid, user?.role, "mant:manualidades");
+      if (cached) {
+        setCatalogoManualidades(cached.data);
+        setLoadingManual(false);
+        if (Date.now() - cached.fetchedAt <= MANT_TTL) return;
+      }
+    }
     setLoadingManual(true);
     try {
-      const q = query(collection(db, "catalogo_manualidades"), where("active", "==", true), orderBy("name", "asc"));
-      const snap = await getDocs(q);
-      setCatalogoManualidades(snap.docs.map(d => ({ id: d.id, ...d.data() })));
+      const list = await fetchTabOnce(user?.uid, user?.role, "mant:manualidades", async () => {
+        const q = query(collection(db, "catalogo_manualidades"), where("active", "==", true), orderBy("name", "asc"));
+        const snap = await getDocs(q);
+        return snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      });
+      setCatalogoManualidades(list);
+      setTabCache(user?.uid, user?.role, "mant:manualidades", list);
     } catch (e) { console.error(e); } finally { setLoadingManual(false); }
   };
 
-  const loadManualTariffs = async () => {
+  const loadManualTariffs = async (force: boolean | unknown = true) => {
     if (!db) return;
+    const isForced = force !== false;
+    if (!isForced) {
+      const cached = getTabCache<any[]>(user?.uid, user?.role, "mant:tariffs");
+      if (cached) {
+        setManualTariffs(cached.data);
+        setLoadingTariffs(false);
+        if (Date.now() - cached.fetchedAt <= MANT_TTL) return;
+      }
+    }
     setLoadingTariffs(true);
     try {
-      // Usar colección sincronizada con Manualidades (Producción)
-      const q = query(collection(db, "manualidad_tarifas"), orderBy("manualidad", "asc"));
-      const snap = await getDocs(q);
-      setManualTariffs(snap.docs.map(d => ({ id: d.id, ...d.data() })));
+      const list = await fetchTabOnce(user?.uid, user?.role, "mant:tariffs", async () => {
+        const q = query(collection(db, "manualidad_tarifas"), orderBy("manualidad", "asc"));
+        const snap = await getDocs(q);
+        return snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      });
+      setManualTariffs(list);
+      setTabCache(user?.uid, user?.role, "mant:tariffs", list);
     } catch (e) {
       console.error("Error loading tariffs:", e);
     } finally {
       setLoadingTariffs(false);
     }
+  };
+
+  const loadWorkers = async (force: boolean | unknown = true) => {
+    if (!db) return;
+    const isForced = force !== false;
+    if (!isForced) {
+      const cached = getTabCache<any[]>(user?.uid, user?.role, "mant:workers");
+      if (cached) {
+        setWorkers(cached.data);
+        if (Date.now() - cached.fetchedAt <= MANT_TTL) return;
+      }
+    }
+    try {
+      const list = await fetchTabOnce(user?.uid, user?.role, "mant:workers", async () => {
+        const snap = await getDocs(collection(db, "trabajadores_manualidades"));
+        return (snap.docs.map(d => ({ id: d.id, ...d.data() })) as any[]).sort((a,b) => (a.nombre||"").localeCompare(b.nombre||""));
+      });
+      setWorkers(list);
+      setTabCache(user?.uid, user?.role, "mant:workers", list);
+    } catch (e) { console.error(e); }
+  };
+
+  const loadChemMaestro = async (force: boolean | unknown = true) => {
+    if (!db) return;
+    const isForced = force !== false;
+    if (!isForced) {
+      const cached = getTabCache<any[]>(user?.uid, user?.role, "mant:chemMaestro");
+      if (cached) {
+        setChemMaestro(cached.data);
+        if (Date.now() - cached.fetchedAt <= MANT_TTL) return;
+      }
+    }
+    try {
+      const list = await fetchTabOnce(user?.uid, user?.role, "mant:chemMaestro", async () => {
+        const snap = await getDocs(collection(db, "quimicos_procesos_maestro"));
+        return (snap.docs.map(d => ({ id: d.id, ...d.data() })) as any[]).sort((a,b) => (a.proceso||"").localeCompare(b.proceso||""));
+      });
+      setChemMaestro(list);
+      setTabCache(user?.uid, user?.role, "mant:chemMaestro", list);
+    } catch (e) { console.error(e); }
   };
 
   // --- HANDLERS DE USUARIOS ---
@@ -366,6 +473,8 @@ export default function MantenimientoPage() {
     try {
       await addDoc(collection(db, "trabajadores_manualidades"), { nombre, activo: true, createdAt: serverTimestamp() });
       setNewWorker("");
+      invalidateTabCachePrefix(user?.uid, user?.role, "mant:workers");
+      loadWorkers(true);
       toast({ title: "Trabajador agregado" });
     } catch (e) { toast({ variant: "destructive", title: "Error al agregar" }); }
   };
@@ -373,6 +482,8 @@ export default function MantenimientoPage() {
   const handleToggleWorkerStatus = async (id: string, current: boolean) => {
     try {
       await updateDoc(doc(db, "trabajadores_manualidades", id), { activo: !current });
+      invalidateTabCachePrefix(user?.uid, user?.role, "mant:workers");
+      loadWorkers(true);
       toast({ title: `Trabajador ${!current ? 'Activado' : 'Desactivado'}` });
     } catch (e) { toast({ variant: "destructive", title: "Error al actualizar" }); }
   };
@@ -381,6 +492,8 @@ export default function MantenimientoPage() {
     if (!window.confirm("¿Seguro que deseas eliminar este trabajador? Solo hazlo si no tiene registros históricos.")) return;
     try {
       await deleteDoc(doc(db, "trabajadores_manualidades", id));
+      invalidateTabCachePrefix(user?.uid, user?.role, "mant:workers");
+      loadWorkers(true);
       toast({ title: "Trabajador eliminado" });
     } catch (e) { toast({ variant: "destructive", title: "Error al eliminar" }); }
   };
@@ -478,24 +591,17 @@ export default function MantenimientoPage() {
   };
 
   useEffect(() => {
-    if (!db) return;
-    loadCatalogoProcesos();
-    loadCatalogoPrendas();
-    loadCatalogoManualidades();
-    loadManualTariffs();
-    loadUsers();
-
-    const unsubs = [
-      onSnapshot(collection(db, "trabajadores_manualidades"), (snap) => {
-        setWorkers((snap.docs.map(d => ({ id: d.id, ...d.data() })) as any[]).sort((a,b) => (a.nombre||"").localeCompare(b.nombre||"")));
-      }),
-      onSnapshot(collection(db, "quimicos_procesos_maestro"), (snap) => {
-        setChemMaestro((snap.docs.map(d => ({ id: d.id, ...d.data() })) as any[]).sort((a,b) => (a.proceso||"").localeCompare(b.proceso||"")));
-      })
-    ];
+    if (!db || !user) return;
+    loadCatalogoProcesos(false);
+    loadCatalogoPrendas(false);
+    loadCatalogoManualidades(false);
+    loadManualTariffs(false);
+    loadUsers(false);
+    loadWorkers(false);
+    loadChemMaestro(false);
     setLoading(false);
-    return () => unsubs.forEach(unsub => unsub());
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.uid, user?.role]);
 
   const handleMasterUserSync = async () => {
     if (syncingMaestro || !db) return;
@@ -1135,7 +1241,7 @@ export default function MantenimientoPage() {
         </div>
 
         {/* --- CONCENTRACIONES TÉCNICAS (QUÍMICOS) --- */}
-        <div className="lg:col-span-12"><Card className="rounded-[2.5rem] border border-border shadow-premium overflow-hidden bg-card"><CardHeader className="bg-muted/30 border-b py-6 px-8 flex flex-row items-center justify-between"><CardTitle className="text-sm font-black uppercase flex items-center gap-3"><Beaker className="h-5 w-5 text-primary" /> Concentraciones Técnicas (Químicos)</CardTitle></CardHeader><CardContent className="p-8 space-y-10"><div className="rounded-[2rem] border border-border overflow-hidden bg-background"><Table><TableHeader className="bg-muted/50"><TableRow><TableHead className="py-6 pl-10 text-[10px] font-black uppercase">Proceso Técnico</TableHead><TableHead className="text-[10px] font-black uppercase">Sustancia / Químico</TableHead><TableHead className="text-[10px] font-black uppercase text-center">Min (gr/L)</TableHead><TableHead className="text-[10px] font-black uppercase text-center">Max (gr/L)</TableHead><TableHead className="text-[10px] font-black uppercase text-right pr-10">Acción</TableHead></TableRow></TableHeader><TableBody>{chemMaestro.map(cm => (<TableRow key={cm.id} className="hover:bg-muted/5 border-b border-border/50"><TableCell className="py-6 pl-10"><span className="font-black text-xs uppercase text-primary">{cm.proceso}</span></TableCell><TableCell><span className="font-bold text-xs uppercase">{cm.sustancia}</span></TableCell><TableCell className="text-center"><Badge variant="outline" className="font-black text-emerald-600 border-emerald-200 bg-emerald-50 h-7 px-4 rounded-lg">{cm.min} gr/L</Badge></TableCell><TableCell className="text-center"><Badge variant="outline" className="font-black text-red-600 border-red-200 bg-red-50 h-7 px-4 rounded-lg">{cm.max} gr/L</Badge></TableCell><TableCell className="text-right pr-10"><div className="flex justify-end gap-2"><Button variant="ghost" size="icon" onClick={() => {}} className="h-9 w-9 rounded-xl text-muted-foreground hover:text-primary"><Edit3 className="h-4 w-4" /></Button><Button variant="ghost" size="icon" onClick={() => deleteDoc(doc(db, "quimicos_procesos_maestro", cm.id))} className="h-9 w-9 rounded-xl text-muted-foreground hover:text-red-600"><Trash2 className="h-4 w-4" /></Button></div></TableCell></TableRow>))}</TableBody></Table></div></CardContent></Card></div>
+        <div className="lg:col-span-12"><Card className="rounded-[2.5rem] border border-border shadow-premium overflow-hidden bg-card"><CardHeader className="bg-muted/30 border-b py-6 px-8 flex flex-row items-center justify-between"><CardTitle className="text-sm font-black uppercase flex items-center gap-3"><Beaker className="h-5 w-5 text-primary" /> Concentraciones Técnicas (Químicos)</CardTitle></CardHeader><CardContent className="p-8 space-y-10"><div className="rounded-[2rem] border border-border overflow-hidden bg-background"><Table><TableHeader className="bg-muted/50"><TableRow><TableHead className="py-6 pl-10 text-[10px] font-black uppercase">Proceso Técnico</TableHead><TableHead className="text-[10px] font-black uppercase">Sustancia / Químico</TableHead><TableHead className="text-[10px] font-black uppercase text-center">Min (gr/L)</TableHead><TableHead className="text-[10px] font-black uppercase text-center">Max (gr/L)</TableHead><TableHead className="text-[10px] font-black uppercase text-right pr-10">Acción</TableHead></TableRow></TableHeader><TableBody>{chemMaestro.map(cm => (<TableRow key={cm.id} className="hover:bg-muted/5 border-b border-border/50"><TableCell className="py-6 pl-10"><span className="font-black text-xs uppercase text-primary">{cm.proceso}</span></TableCell><TableCell><span className="font-bold text-xs uppercase">{cm.sustancia}</span></TableCell><TableCell className="text-center"><Badge variant="outline" className="font-black text-emerald-600 border-emerald-200 bg-emerald-50 h-7 px-4 rounded-lg">{cm.min} gr/L</Badge></TableCell><TableCell className="text-center"><Badge variant="outline" className="font-black text-red-600 border-red-200 bg-red-50 h-7 px-4 rounded-lg">{cm.max} gr/L</Badge></TableCell><TableCell className="text-right pr-10"><div className="flex justify-end gap-2"><Button variant="ghost" size="icon" onClick={() => {}} className="h-9 w-9 rounded-xl text-muted-foreground hover:text-primary"><Edit3 className="h-4 w-4" /></Button><Button variant="ghost" size="icon" onClick={async () => { await deleteDoc(doc(db, "quimicos_procesos_maestro", cm.id)); invalidateTabCachePrefix(user?.uid, user?.role, "mant:chemMaestro"); loadChemMaestro(true); }} className="h-9 w-9 rounded-xl text-muted-foreground hover:text-red-600"><Trash2 className="h-4 w-4" /></Button></div></TableCell></TableRow>))}</TableBody></Table></div></CardContent></Card></div>
 
         {/* --- PURGA Y LIBERACIÓN DE ESPACIO: PRODUCCIÓN / MANUALIDADES --- */}
         <div className="lg:col-span-12">

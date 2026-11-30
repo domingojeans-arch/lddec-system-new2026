@@ -28,6 +28,7 @@ import { format } from "date-fns";
 interface PaymentDialogProps {
   isOpen: boolean;
   onClose: () => void;
+  onSaved?: () => void;
   invoice: PurchaseInvoice | null;
 }
 
@@ -50,7 +51,7 @@ const BANCOS_COMUNES = [
   "OTRO BANCO",
 ];
 
-export function PaymentDialog({ isOpen, onClose, invoice }: PaymentDialogProps) {
+export function PaymentDialog({ isOpen, onClose, onSaved, invoice }: PaymentDialogProps) {
   const { toast } = useToast();
   const { user } = useAuth();
   const [loading, setLoading] = useState(false);
@@ -151,6 +152,7 @@ export function PaymentDialog({ isOpen, onClose, invoice }: PaymentDialogProps) 
         className: "bg-emerald-600 text-white font-bold",
       });
 
+      onSaved?.();
       onClose();
     } catch (err: any) {
       console.error("Error registrando pago:", err);

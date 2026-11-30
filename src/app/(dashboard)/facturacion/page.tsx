@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useMemo, useEffect } from "react";
+import React, { useState, useMemo, useEffect, useCallback } from "react";
 import { Search, List, Loader2, Edit3, X, Eye, Printer, Trash2, Calendar as CalendarIcon, DollarSign, RotateCcw, Truck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -18,7 +18,6 @@ import { useAuth } from "@/hooks/use-auth";
 import { db } from "@/lib/firebase";
 import { 
   collection, 
-  onSnapshot, 
   query, 
   orderBy, 
   addDoc, 
@@ -31,6 +30,7 @@ import {
   getDocs,
   Timestamp
 } from "firebase/firestore";
+import { getTabCache, setTabCache, invalidateTabCachePrefix, fetchTabOnce } from "@/lib/tab-session-cache";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { 
   Sheet, 
@@ -48,9 +48,19 @@ import { format, parseISO } from "date-fns";
 import { es } from "date-fns/locale";
 
 export default function FacturacionPage() {
-  const [invoices, setInvoices] = useState<Invoice[]>([]);
-  const [clients, setClients] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { toast } = useToast();
+  const { user } = useAuth();
+  const isReadOnly = user?.role === "socio";
+  const userRole = (user?.role || "").toLowerCase();
+  const isAdmin = userRole === "admin" || userRole === "administrador" || userRole === "superadmin";
+  const canViewIncomplete = isAdmin || userRole === "facturacion";
+
+  const _initInvoices = getTabCache<Invoice[]>(user?.uid, user?.role, "facturacion:invoices");
+  const _initClients = getTabCache<any[]>(user?.uid, user?.role, "facturacion:clients");
+
+  const [invoices, setInvoices] = useState<Invoice[]>(() => _initInvoices?.data ?? []);
+  const [clients, setClients] = useState<any[]>(() => _initClients?.data ?? []);
+  const [loading, setLoading] = useState(!_initInvoices);
   
   const [inputSearch, setInputSearch] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
@@ -67,13 +77,6 @@ export default function FacturacionPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isReopenModalOpen, setIsReopenModalOpen] = useState(false);
   const [isNotaCreditoModalOpen, setIsNotaCreditoModalOpen] = useState(false);
-  
-  const { toast } = useToast();
-  const { user } = useAuth();
-  const isReadOnly = user?.role === "socio";
-  const userRole = (user?.role || "").toLowerCase();
-  const isAdmin = userRole === "admin" || userRole === "administrador" || userRole === "superadmin";
-  const canViewIncomplete = isAdmin || userRole === "facturacion";
 
   useEffect(() => {
     console.log("[Facturacion] Inicializando MutationObserver para control de overlays del body.");
@@ -143,67 +146,119 @@ export default function FacturacionPage() {
     return () => clearTimeout(timer);
   }, [inputSearch]);
 
-  useEffect(() => {
-    if (!db) return;
-    // Quitamos orderBy y limit para que Firestore no excluya documentos sin "fechaFactura"
-    const q = query(collection(db, "facturas"));
-    const unsubInvoices = onSnapshot(q, (snapshot) => {
-      console.log(`[Facturacion] Firestore onSnapshot disparado. Recibidos ${snapshot.docs.length} documentos.`);
-      const data = snapshot.docs.map(docSnap => {
-        const d = docSnap.data();
-        
-        let parsedDate: Date | null = null;
-        if (d.fechaFactura?.toDate) parsedDate = d.fechaFactura.toDate();
-        else if (d.createdAt?.toDate) parsedDate = d.createdAt.toDate();
-        else if (d.invoiceDate) parsedDate = new Date(d.invoiceDate);
-        else if (d.date) parsedDate = new Date(d.date);
-        else if (d.timestamp) parsedDate = new Date(d.timestamp);
+  const FACTURAS_TTL = 45 * 1000;
+  const CLIENTS_TTL = 2 * 60 * 1000;
 
-        return {
-          id: docSnap.id,
-          ...d,
-          rawDate: parsedDate,
-          displayDate: parsedDate && !isNaN(parsedDate.getTime()) ? parsedDate.toLocaleDateString('es-EC') : 'S/F'
-        } as any;
-      });
+  // Carga controlada de facturas (caché aislada por usuario/rol; las validaciones previas a facturar consultan Firestore directo)
+  const loadInvoices = useCallback(async (force: boolean = false) => {
+    if (!db || !user) return;
+    if (!force) {
+      const cached = getTabCache<Invoice[]>(user.uid, user.role, "facturacion:invoices");
+      if (cached) {
+        setInvoices(cached.data);
+        setLoading(false);
+        if (Date.now() - cached.fetchedAt <= FACTURAS_TTL) return;
+      }
+    }
+    try {
+      const data = await fetchTabOnce(user.uid, user.role, "facturacion:invoices", async () => {
+        // Quitamos orderBy y limit para que Firestore no excluya documentos sin "fechaFactura"
+        const snapshot = await getDocs(query(collection(db, "facturas")));
+        const list = snapshot.docs.map(docSnap => {
+          const d = docSnap.data();
+          let parsedDate: Date | null = null;
+          if (d.fechaFactura?.toDate) parsedDate = d.fechaFactura.toDate();
+          else if (d.createdAt?.toDate) parsedDate = d.createdAt.toDate();
+          else if (d.invoiceDate) parsedDate = new Date(d.invoiceDate);
+          else if (d.date) parsedDate = new Date(d.date);
+          else if (d.timestamp) parsedDate = new Date(d.timestamp);
 
-      // Ordenar en memoria (descendente) de forma tolerante a fallos
-      data.sort((a, b) => {
-        const timeA = a.rawDate && !isNaN(a.rawDate.getTime()) ? a.rawDate.getTime() : 0;
-        const timeB = b.rawDate && !isNaN(b.rawDate.getTime()) ? b.rawDate.getTime() : 0;
-        return timeB - timeA;
+          return {
+            id: docSnap.id,
+            ...d,
+            rawDate: parsedDate,
+            displayDate: parsedDate && !isNaN(parsedDate.getTime()) ? parsedDate.toLocaleDateString('es-EC') : 'S/F'
+          } as any;
+        });
+
+        list.sort((a, b) => {
+          const timeA = a.rawDate && !isNaN(a.rawDate.getTime()) ? a.rawDate.getTime() : 0;
+          const timeB = b.rawDate && !isNaN(b.rawDate.getTime()) ? b.rawDate.getTime() : 0;
+          return timeB - timeA;
+        });
+
+        return list as Invoice[];
       });
 
       setInvoices(data);
+      setTabCache(user.uid, user.role, "facturacion:invoices", data);
+    } catch (err) {
+      console.warn("[Facturacion] Error cargando facturas:", err);
+    } finally {
       setLoading(false);
-    });
+    }
+  }, [user]);
 
-    const unsubClients = onSnapshot(collection(db, "clients"), (snap) => {
-      const mapped = snap.docs.map(d => {
-        const data = d.data();
-        const firstName = data.firstName || data.nombre || "";
-        const lastName = data.lastName || data.apellido || "";
-        const name = (data.name || `${lastName} ${firstName}`).trim().toUpperCase();
-        return {
-          id: d.id,
-          ...data,
-          firstName,
-          lastName,
-          name: name || "SIN NOMBRE"
-        };
+  const loadClients = useCallback(async (force: boolean = false) => {
+    if (!db || !user) return;
+    if (!force) {
+      const cached = getTabCache<any[]>(user.uid, user.role, "facturacion:clients");
+      if (cached) {
+        setClients(cached.data);
+        if (Date.now() - cached.fetchedAt <= CLIENTS_TTL) return;
+      }
+    }
+    try {
+      const sorted = await fetchTabOnce(user.uid, user.role, "facturacion:clients", async () => {
+        const snap = await getDocs(collection(db, "clients"));
+        const mapped = snap.docs.map(d => {
+          const data = d.data();
+          const firstName = data.firstName || data.nombre || "";
+          const lastName = data.lastName || data.apellido || "";
+          const name = (data.name || `${lastName} ${firstName}`).trim().toUpperCase();
+          return {
+            id: d.id,
+            ...data,
+            firstName,
+            lastName,
+            name: name || "SIN NOMBRE"
+          };
+        });
+        return mapped.sort((a, b) => a.name.localeCompare(b.name, 'es', { sensitivity: 'base' }));
       });
-      const sorted = mapped.sort((a, b) => a.name.localeCompare(b.name, 'es', { sensitivity: 'base' }));
       setClients(sorted);
-    });
+      setTabCache(user.uid, user.role, "facturacion:clients", sorted);
+    } catch (err) {
+      console.warn("[Facturacion] Error cargando clientes:", err);
+    }
+  }, [user]);
 
-    return () => {
-      unsubInvoices();
-      unsubClients();
+  const refreshInvoices = useCallback(() => {
+    invalidateTabCachePrefix(user?.uid, user?.role, "facturacion:invoices");
+    loadInvoices(true);
+  }, [user?.uid, user?.role, loadInvoices]);
+
+  useEffect(() => {
+    if (!user) return;
+    loadInvoices(false);
+    loadClients(false);
+  }, [user, loadInvoices, loadClients]);
+
+  // Revalidar facturas al recuperar foco si expiró el TTL (sincroniza facturación desde otros dispositivos)
+  useEffect(() => {
+    if (!user) return;
+    const onFocus = () => {
+      const cached = getTabCache(user.uid, user.role, "facturacion:invoices");
+      if (!cached || Date.now() - cached.fetchedAt > FACTURAS_TTL) {
+        loadInvoices(false);
+      }
     };
-  }, []);
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [user, loadInvoices]);
 
   const filteredInvoices = useMemo(() => {
-    const s = searchTerm.toLowerCase();
+    const s = searchTerm.trim().toLowerCase();
     let fromDate: Date | null = null;
     let toDateObj: Date | null = null;
     
@@ -211,10 +266,13 @@ export default function FacturacionPage() {
     if (dateTo) toDateObj = new Date(dateTo + "T23:59:59");
 
     return invoices.filter(inv => {
-      const clientName = (inv as any).clienteNombre || inv.clientName || (inv as any).cliente || "";
-      const matchesSearch = inv.numeroFactura?.toLowerCase().includes(s) || 
-                            clientName.toLowerCase().includes(s) ||
-                            inv.ingresoMaestroId?.toLowerCase().includes(s);
+      if (s) {
+        const clientName = (inv as any).clienteNombre || inv.clientName || (inv as any).cliente || "";
+        const matchesSearch = inv.numeroFactura?.toLowerCase().includes(s) || 
+                              clientName.toLowerCase().includes(s) ||
+                              inv.ingresoMaestroId?.toLowerCase().includes(s);
+        if (!matchesSearch) return false;
+      }
                             
       let matchesDate = true;
       if (fromDate || toDateObj) {
@@ -227,7 +285,7 @@ export default function FacturacionPage() {
         }
       }
       
-      return matchesSearch && matchesDate;
+      return matchesDate;
     });
   }, [invoices, searchTerm, dateFrom, dateTo]);
 
@@ -328,6 +386,7 @@ export default function FacturacionPage() {
           console.error("Error updating entries state on edit:", updateErr);
         }
 
+        refreshInvoices();
         toast({ title: "Documento Actualizado" });
         setIsSheetOpen(false);
         return true;
@@ -381,6 +440,7 @@ export default function FacturacionPage() {
           console.error("Error updating entries state:", updateErr);
         }
         
+        refreshInvoices();
         return true;
       }
     } catch (error) {
@@ -393,20 +453,22 @@ export default function FacturacionPage() {
     }
   };
 
-  const handleEdit = (invoice: Invoice) => {
-    console.log("[Facturacion] handleEdit invocado para factura:", invoice);
+  const handleViewInvoice = useCallback((inv: Invoice) => {
+    setViewingInvoice(inv);
+    setIsDetailOpen(true);
+  }, []);
+
+  const handleEdit = useCallback((invoice: Invoice) => {
     if (isReadOnly) return;
     setEditingInvoice(invoice);
     setIsSheetOpen(true);
-  };
+  }, [isReadOnly]);
 
-  const handleDelete = async (id: string) => {
-    console.log("[Facturacion] handleDelete (Anular) invocado para ID:", id);
+  const handleDelete = useCallback(async (id: string) => {
     const userRole = (user?.role || "").toLowerCase();
     const canAnular = userRole === "admin" || userRole === "administrador" || userRole === "facturacion";
 
     if (isReadOnly || !canAnular) {
-      console.warn("[Facturacion] Denegado por permisos o ReadOnly.");
       toast({ variant: "destructive", title: "Acceso Denegado" });
       return;
     }
@@ -419,27 +481,24 @@ export default function FacturacionPage() {
         saldoPendiente: 0,
         updatedAt: serverTimestamp()
       });
-      console.log("[Facturacion] Factura anulada exitosamente en Firestore.");
+      refreshInvoices();
       toast({ title: "Factura Anulada" });
     } catch (error) {
       console.error("[Facturacion] Error al anular factura:", error);
       toast({ variant: "destructive", title: "Error" });
     }
-  };
+  }, [user?.role, isReadOnly, toast, refreshInvoices]);
 
-  const handleDeleteFully = async (invoice: Invoice) => {
-    console.log("[Facturacion] handleDeleteFully (Eliminar definitivamente) invocado para factura:", invoice);
+  const handleDeleteFully = useCallback(async (invoice: Invoice) => {
     const userRole = (user?.role || "").toLowerCase();
     const canAnular = userRole === "admin" || userRole === "administrador" || userRole === "facturacion";
 
     if (isReadOnly || !canAnular) {
-      console.warn("[Facturacion] Denegado por permisos o ReadOnly.");
       toast({ variant: "destructive", title: "Acceso Denegado" });
       return;
     }
     try {
       await deleteDoc(doc(db, "facturas", invoice.id));
-      console.log("[Facturacion] Documento de factura eliminado de Firestore.");
       
       const entryIdsToUpdate = invoice.ingresoMaestroIds || (invoice.ingresoMaestroId ? [invoice.ingresoMaestroId] : []);
       for (const eid of entryIdsToUpdate) {
@@ -471,13 +530,13 @@ export default function FacturacionPage() {
         }
       }
       
-      console.log("[Facturacion] Ingresos vinculados actualizados a PENDIENTE.");
+      refreshInvoices();
       toast({ title: "Factura Eliminada", description: "El registro y sus ingresos vinculados han sido revertidos." });
     } catch (error) {
       console.error("[Facturacion] Error al eliminar factura:", error);
       toast({ variant: "destructive", title: "Error" });
     }
-  };
+  }, [user?.role, isReadOnly, toast, refreshInvoices]);
 
   return (
     <div className="min-h-screen bg-background pb-20 space-y-10 animate-in fade-in duration-700">
@@ -588,11 +647,11 @@ export default function FacturacionPage() {
               </div>
               <InvoiceTable 
                 invoices={filteredInvoices} 
-                onView={(inv) => { setViewingInvoice(inv); setIsDetailOpen(true); }} 
+                onView={handleViewInvoice} 
                 onEdit={handleEdit} 
                 onDelete={handleDelete} 
                 onDeleteFully={handleDeleteFully}
-                onPrint={(inv) => { setViewingInvoice(inv); setIsDetailOpen(true); }} 
+                onPrint={handleViewInvoice} 
                 userRole={user?.role}
               />
             </div>

@@ -57,6 +57,7 @@ import {
   limit
 } from "firebase/firestore";
 import { useAuth } from "@/hooks/use-auth";
+import { getTabCache, setTabCache } from "@/lib/tab-session-cache";
 import { cn } from "@/lib/utils";
 import {
   getPendingDeliveries,
@@ -255,8 +256,9 @@ export default function EntregasPage() {
   const { toast } = useToast();
   const { user } = useAuth();
   const isReadOnly = user?.role === "socio";
-  const [outputs, setOutputs] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
+  const _initOutputs = getTabCache<any[]>(user?.uid, user?.role, "entregas:outputs");
+  const [outputs, setOutputs] = useState<any[]>(() => _initOutputs?.data ?? []);
+  const [loading, setLoading] = useState(!_initOutputs);
   const [searchTerm, setSearchTerm] = useState("");
   const [activeTab, setActiveTab] = useState("pendientes");
   const [expandedRows, setExpandedRows] = useState<Record<string, boolean>>({});
@@ -344,6 +346,7 @@ export default function EntregasPage() {
 
       if (list.length > 0) {
         setOutputs(list);
+        setTabCache(user?.uid, user?.role, "entregas:outputs", list);
         setCachedOutputsAsync(list);
       }
       setLoading(false);
@@ -406,11 +409,13 @@ export default function EntregasPage() {
   };
 
   const filteredOutputs = useMemo(() => {
+    const term = searchTerm.trim().toLowerCase();
     return liveOutputs.filter(out => {
-      const guia = getGuiaRaw(out).toLowerCase();
-      const cliente = getClienteSalida(out).toLowerCase();
-      const matchesSearch = guia.includes(searchTerm.toLowerCase()) || cliente.includes(searchTerm.toLowerCase());
-      if (!matchesSearch) return false;
+      if (term) {
+        const guia = getGuiaRaw(out).toLowerCase();
+        const cliente = getClienteSalida(out).toLowerCase();
+        if (!guia.includes(term) && !cliente.includes(term)) return false;
+      }
 
       const items = Array.isArray(out.itemsDispatched) && out.itemsDispatched.length > 0
         ? out.itemsDispatched

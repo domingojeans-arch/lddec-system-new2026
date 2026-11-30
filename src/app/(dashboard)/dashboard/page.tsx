@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import { 
   Shirt, 
   Users, 
@@ -34,6 +34,7 @@ import { useRouter } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
 import { getEntryTotalPrendas } from "@/lib/entryUtils";
+import { getDashboardCache, setDashboardCache, fetchOnce, DASHBOARD_STATS_TTL_MS } from "@/lib/dashboard-session-cache";
 
 /**
  * CONSTANTES DE INGRESOS COMPARATIVOS
@@ -83,14 +84,17 @@ export default function DashboardPage() {
   const { toast } = useToast();
   const router = useRouter();
   
-  const [loading, setLoading] = useState(true);
+  const _initCache = getDashboardCache(user?.uid, user?.role); // caché en memoria aislada por usuario y rol
+  const [loading, setLoading] = useState(!_initCache?.stats);
   const [refreshing, setRefreshing] = useState(false);
-  const [stats, setStats] = useState<CachedDashboardStats | null>(null);
+  const [stats, setStats] = useState<CachedDashboardStats | null>(() => (_initCache?.stats as CachedDashboardStats) ?? null);
   const [selectedMonthIdx, setSelectedMonthIdx] = useState<number>(new Date().getMonth());
   const [selectedIngresoMonthIdx, setSelectedIngresoMonthIdx] = useState<number>(new Date().getMonth());
-  const [ingresosPrendas2026, setIngresosPrendas2026] = useState<number[]>(() => Array(12).fill(0));
-  const [ingresosRealLoaded, setIngresosRealLoaded] = useState(false);
-  const [detectedTypo, setDetectedTypo] = useState<{ id: string; entryNumber: string; lotNumber: string; wrongQty: number } | null>(null);
+  const [ingresosPrendas2026, setIngresosPrendas2026] = useState<number[]>(() => _initCache?.ingresos ?? Array(12).fill(0));
+  const [ingresosRealLoaded, setIngresosRealLoaded] = useState(() => !!_initCache?.ingresos);
+  const [detectedTypo, setDetectedTypo] = useState<{ id: string; entryNumber: string; lotNumber: string; wrongQty: number } | null>(() => _initCache?.typo ?? null);
+  const userRef = useRef(user);
+  userRef.current = user;
   const [fixingTypo, setFixingTypo] = useState(false);
   const currentYear = new Date().getFullYear();
   const currentMonth = new Date().getMonth();
@@ -130,15 +134,20 @@ export default function DashboardPage() {
    * CARGAR DATOS CONGELADOS (SNAPSHOT)
    * Solo lee el documento de caché, no consulta las colecciones transaccionales.
    */
-  const loadCachedStats = async () => {
-    if (!db) return;
-    setLoading(true);
+  const loadCachedStats = async (blocking: boolean = true) => {
+    if (!db || !user) return;
+    if (blocking) setLoading(true);
     try {
-      const cacheRef = doc(db, "configuracion", "dashboard_cache");
-      const cacheSnap = await getDoc(cacheRef);
-      
+      const cacheSnap = await fetchOnce(user.uid, user.role, async () => {
+        const cacheRef = doc(db, "configuracion", "dashboard_cache");
+        const snap = await getDoc(cacheRef);
+        return snap;
+      });
+
       if (cacheSnap.exists()) {
-        setStats(cacheSnap.data() as CachedDashboardStats);
+        const data = cacheSnap.data() as CachedDashboardStats;
+        setStats(data);
+        setDashboardCache(user.uid, user.role, { stats: data, statsAt: Date.now() });
       }
     } catch (error) {
       console.warn("Error al cargar caché del dashboard:", error);
@@ -148,8 +157,24 @@ export default function DashboardPage() {
   };
 
   useEffect(() => {
-    loadCachedStats();
-  }, []);
+    if (authLoading || !user) return;
+    const mem = getDashboardCache(user.uid, user.role);
+    if (mem?.stats) {
+      // Regreso al Dashboard: pintar al instante desde memoria sin bloquear la pantalla
+      setStats(mem.stats);
+      setLoading(false);
+      if (mem.ingresos) {
+        setIngresosPrendas2026(mem.ingresos);
+        setIngresosRealLoaded(true);
+      }
+      if (mem.typo !== undefined) setDetectedTypo(mem.typo);
+      // Solo revalida en segundo plano si la caché superó su vigencia
+      if (Date.now() - mem.statsAt > DASHBOARD_STATS_TTL_MS) loadCachedStats(false);
+      return;
+    }
+    loadCachedStats(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authLoading, user?.uid, user?.role]);
 
   // CARGA EN VIVO DE PRENDAS FÍSICAS INGRESADAS (2026)
   // Calcula la suma real de prendas ingresadas directamente desde la colección entries en tiempo real.
@@ -191,6 +216,7 @@ export default function DashboardPage() {
       setDetectedTypo(foundTypo);
       setIngresosPrendas2026(totals);
       setIngresosRealLoaded(true);
+      setDashboardCache(userRef.current?.uid, userRef.current?.role, { ingresos: totals, typo: foundTypo });
     }, (err) => {
       console.warn("Error al cargar prendas ingresadas de 2026:", err);
       setIngresosRealLoaded(true);
@@ -701,6 +727,7 @@ export default function DashboardPage() {
       });
 
       setStats(newStats);
+      setDashboardCache(user?.uid, user?.role, { stats: newStats, statsAt: Date.now(), ingresos: prendasIngresadas2026Calculated });
       toast({ title: "Dashboard Actualizado", description: "Las métricas globales han sido recalculadas con éxito." });
     } catch (error) {
       console.warn("Error al refrescar dashboard:", error);
@@ -708,6 +735,38 @@ export default function DashboardPage() {
       setRefreshing(false);
     }
   };
+
+  // Datos de gráficos memoizados (mismos cálculos; solo se recalculan si cambian sus fuentes)
+  const comparisonPrendasIngresadasChartDataMemo = useMemo(() => MONTH_NAMES.map((name, idx) => {
+    const val2026 = ingresosRealLoaded 
+      ? (ingresosPrendas2026[idx] || 0)
+      : ((stats?.metrics?.prendasIngresadas2026 && stats.metrics.prendasIngresadas2026[idx]) || 0);
+    return {
+      name: name.substring(0, 3).toUpperCase(),
+      [String(currentYear - 1)]: PRENDAS_INGRESADAS_2025[idx],
+      [String(currentYear)]: val2026,
+    };
+  }), [ingresosRealLoaded, ingresosPrendas2026, stats, currentYear]);
+
+  const comparisonDispatchesChartDataMemo = useMemo(() => {
+    const d2026 = stats?.metrics?.dispatches2026 || Array(12).fill(0);
+    const d2025 = stats?.metrics?.dispatches2025 || DISPATCHES_2025;
+    return MONTH_NAMES.map((name, idx) => ({
+      name: name.substring(0, 3).toUpperCase(),
+      [String(currentYear - 1)]: d2025[idx],
+      [String(currentYear)]: d2026[idx],
+    }));
+  }, [stats, currentYear]);
+
+  const comparisonBillingChartDataMemo = useMemo(() => {
+    const b2026 = stats?.metrics?.billing2026 || Array(12).fill(0);
+    const b2025 = stats?.metrics?.billing2025 || BILLING_2025;
+    return MONTH_NAMES.map((name, idx) => ({
+      name: name.substring(0, 3).toUpperCase(),
+      [String(currentYear - 1)]: b2025[idx],
+      [String(currentYear)]: b2026[idx],
+    }));
+  }, [stats, currentYear]);
 
   if (loading) {
     return (
@@ -733,16 +792,7 @@ export default function DashboardPage() {
     ? (diffIngresoPrendas / currentIngresoPrendas2025) * 100
     : 0;
 
-  const comparisonPrendasIngresadasChartData = MONTH_NAMES.map((name, idx) => {
-    const val2026 = ingresosRealLoaded 
-      ? (ingresosPrendas2026[idx] || 0)
-      : ((stats?.metrics?.prendasIngresadas2026 && stats.metrics.prendasIngresadas2026[idx]) || 0);
-    return {
-      name: name.substring(0, 3).toUpperCase(),
-      [String(currentYear - 1)]: PRENDAS_INGRESADAS_2025[idx],
-      [String(currentYear)]: val2026,
-    };
-  });
+  const comparisonPrendasIngresadasChartData = comparisonPrendasIngresadasChartDataMemo;
 
   // Métricas comparativas de Salidas
   const dispatches2026 = stats?.metrics?.dispatches2026 || Array(12).fill(0);
@@ -753,11 +803,7 @@ export default function DashboardPage() {
     ? ((currentDispatches2026 - currentDispatches2025) / currentDispatches2025) * 100 
     : 0;
 
-  const comparisonDispatchesChartData = MONTH_NAMES.map((name, idx) => ({
-    name: name.substring(0, 3).toUpperCase(),
-    [String(currentYear - 1)]: dispatches2025[idx],
-    [String(currentYear)]: dispatches2026[idx],
-  }));
+  const comparisonDispatchesChartData = comparisonDispatchesChartDataMemo;
 
   // Métricas comparativas de Facturación USD
   const billing2026 = stats?.metrics?.billing2026 || Array(12).fill(0);
@@ -768,11 +814,7 @@ export default function DashboardPage() {
     ? ((currentBilling2026 - currentBilling2025) / currentBilling2025) * 100 
     : 0;
 
-  const comparisonBillingChartData = MONTH_NAMES.map((name, idx) => ({
-    name: name.substring(0, 3).toUpperCase(),
-    [String(currentYear - 1)]: billing2025[idx],
-    [String(currentYear)]: billing2026[idx],
-  }));
+  const comparisonBillingChartData = comparisonBillingChartDataMemo;
 
   return (
     <div className="min-h-screen bg-background -m-4 md:-m-8 lg:-m-12 p-4 md:p-8 lg:p-12 animate-in fade-in duration-700 overflow-x-hidden">

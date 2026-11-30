@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import { 
   Search, 
   Calendar as CalendarIcon, 
@@ -18,11 +18,13 @@ import {
   Users,
   RotateCcw,
   FileMinus,
-  Trash2
+  Trash2,
+  Sparkles
 } from "lucide-react";
 import { ResetCobranzasModal } from "@/components/cobranzas/ResetCobranzasModal";
 import { CrearNotaCreditoModal } from "@/components/cobranzas/CrearNotaCreditoModal";
 import { GestionarNotasCreditoModal } from "@/components/cobranzas/GestionarNotasCreditoModal";
+import { PagoCascadaModal } from "@/components/cobranzas/PagoCascadaModal";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
@@ -48,6 +50,7 @@ import { es } from "date-fns/locale";
 import { toDate } from "@/lib/toDate";
 import { calculateClientAccountingMetrics, filterPaymentsByDate } from "@/lib/accounting-motor";
 import { Badge } from "@/components/ui/badge";
+import { getTabCache, setTabCache } from "@/lib/tab-session-cache";
 
 const FECHA_BASE_2026 = new Date("2026-01-01T00:00:00");
 
@@ -55,14 +58,17 @@ export default function CobranzasPage() {
   const { toast } = useToast();
   const { user } = useAuth();
   const isReadOnly = user?.role === "socio";
-  const isAdmin = user?.role === "admin";
+  const isAdmin = (user?.role as any) === "admin" || (user?.role as any) === "administrador";
   const [isResetModalOpen, setIsResetModalOpen] = useState(false);
   const [isNotaCreditoModalOpen, setIsNotaCreditoModalOpen] = useState(false);
   const [isManageNCModalOpen, setIsManageNCModalOpen] = useState(false);
+  const [isPagoCascadaModalOpen, setIsPagoCascadaModalOpen] = useState(false);
   const [directPayments, setDirectPayments] = useState<any[]>([]);
   const searchParams = useSearchParams();
 
-  const [clients, setClients] = useState<any[]>([]);
+  const _initClients = getTabCache<any[]>(user?.uid, user?.role, "cobranzas:clients");
+  const [clients, setClients] = useState<any[]>(() => _initClients?.data ?? []);
+  const clientsByIdRef = useRef<Map<string, any>>(new Map());
   const [selectedClientId, setSelectedClientId] = useState<string>("");
   const [currentClient, setCurrentClient] = useState<any>(null);
   
@@ -110,10 +116,15 @@ export default function CobranzasPage() {
         a.displayName.localeCompare(b.displayName, 'es', { sensitivity: 'base' })
       );
 
+      const byId = new Map<string, any>();
+      sorted.forEach(c => byId.set(c.id, c));
+      clientsByIdRef.current = byId;
+
       setClients(sorted);
+      setTabCache(user?.uid, user?.role, "cobranzas:clients", sorted);
     });
     return () => unsub();
-  }, []);
+  }, [user?.uid, user?.role]);
 
   useEffect(() => {
     const cid = searchParams.get("clientId");
@@ -129,9 +140,15 @@ export default function CobranzasPage() {
   useEffect(() => {
     if (selectedClientId) {
       setCurrentClient(clients.find(c => c.id === selectedClientId));
-      setIsGenerated(false); // Resetear al cambiar cliente
     }
   }, [selectedClientId, clients]);
+
+  // Resetear la vista generada solo al cambiar de cliente (no al llegar actualizaciones en vivo de clients)
+  useEffect(() => {
+    if (selectedClientId) {
+      setIsGenerated(false);
+    }
+  }, [selectedClientId]);
 
   // Identificación del Grupo Familiar Vinculado
   const familyGroup = useMemo(() => {
@@ -151,87 +168,99 @@ export default function CobranzasPage() {
     return selectedClientId ? [selectedClientId] : [];
   }, [isConsolidated, familyGroup, selectedClientId]);
 
+  // Clave estable de IDs activos: evita destruir y recrear listeners de payments/facturas cuando cambia cualquier cliente
+  const activeClientIdsKey = useMemo(() => activeClientIds.join(","), [activeClientIds]);
+
   useEffect(() => {
-    if (!db || activeClientIds.length === 0) { setAllInvoices([]); return; }
+    const targetIds = activeClientIdsKey ? activeClientIdsKey.split(",").filter(Boolean) : [];
+    if (!db || targetIds.length === 0) { setAllInvoices([]); setDirectPayments([]); return; }
     setLoading(true);
 
     const invoicesMap = new Map<string, any>();
     const paymentsMap = new Map<string, any>();
 
-    const unsubsPayments = activeClientIds.flatMap((cid) => {
+    const unsubsPayments = targetIds.flatMap((cid) => {
       const q1 = query(collection(db, "payments"), where("clienteId", "==", cid));
       const q2 = query(collection(db, "payments"), where("clientId", "==", cid));
       const u1 = onSnapshot(q1, (snap) => {
-        snap.docs.forEach(d => paymentsMap.set(d.id, { id: d.id, ...d.data() }));
+        snap.docChanges().forEach(change => {
+          if (change.type === "removed") {
+            paymentsMap.delete(change.doc.id);
+          } else {
+            paymentsMap.set(change.doc.id, { id: change.doc.id, ...change.doc.data() });
+          }
+        });
         setDirectPayments(Array.from(paymentsMap.values()));
       });
       const u2 = onSnapshot(q2, (snap) => {
-        snap.docs.forEach(d => paymentsMap.set(d.id, { id: d.id, ...d.data() }));
+        snap.docChanges().forEach(change => {
+          if (change.type === "removed") {
+            paymentsMap.delete(change.doc.id);
+          } else {
+            paymentsMap.set(change.doc.id, { id: change.doc.id, ...change.doc.data() });
+          }
+        });
         setDirectPayments(Array.from(paymentsMap.values()));
       });
       return [u1, u2];
     });
 
-    const unsubs = activeClientIds.map((cid) => {
-      const qInvoices = query(collection(db, "facturas"), where("clientId", "==", cid));
-      return onSnapshot(qInvoices, async (snap) => {
-        snap.docs.forEach(d => {
-          const data = d.data();
-          const ownerClient = clients.find(c => c.id === (data.clientId || data.clienteId));
-          invoicesMap.set(d.id, { 
-            id: d.id, 
+    const flushInvoices = () => {
+      const finalInvoices = Array.from(invoicesMap.values());
+      setAllInvoices(finalInvoices);
+      setLoading(false);
+
+      const targetInvId = searchParams.get("invoiceId");
+      if (targetInvId) {
+        const belongs = finalInvoices.some((f: any) => f.id === targetInvId);
+        if (belongs) {
+          setSelectedInvoices([targetInvId]);
+          setPaymentLines(prev => {
+            const exists = prev.some(line => line.invoiceId === targetInvId);
+            if (!exists) {
+              return [{
+                id: Math.random().toString(36).substr(2, 9),
+                monto: 0,
+                tipoTransaccion: "Pago",
+                fechaTransaccion: new Date(),
+                invoiceId: targetInvId
+              }];
+            }
+            return prev;
+          });
+        }
+      }
+    };
+
+    const applyInvoiceSnap = (snap: any) => {
+      snap.docChanges().forEach((change: any) => {
+        if (change.type === "removed") {
+          invoicesMap.delete(change.doc.id);
+        } else {
+          const data = change.doc.data();
+          const ownerClient = clientsByIdRef.current.get(data.clientId || data.clienteId);
+          invoicesMap.set(change.doc.id, {
+            id: change.doc.id,
             ...data,
             _ownerClientName: ownerClient ? (ownerClient.displayName || ownerClient.name) : (data.clienteNombre || data.clientName || "")
           });
-        });
-
-        try {
-          const snapAlt = await getDocs(query(collection(db, "facturas"), where("clienteId", "==", cid)));
-          snapAlt.docs.forEach(d => {
-            const data = d.data();
-            const ownerClient = clients.find(c => c.id === (data.clientId || data.clienteId));
-            invoicesMap.set(d.id, { 
-              id: d.id, 
-              ...data,
-              _ownerClientName: ownerClient ? (ownerClient.displayName || ownerClient.name) : (data.clienteNombre || data.clientName || "")
-            });
-          });
-        } catch {
-          // fallback
-        }
-
-        const finalInvoices = Array.from(invoicesMap.values());
-        setAllInvoices(finalInvoices);
-        setLoading(false);
-
-        const targetInvId = searchParams.get("invoiceId");
-        if (targetInvId) {
-          const belongs = finalInvoices.some((f: any) => f.id === targetInvId);
-          if (belongs) {
-            setSelectedInvoices([targetInvId]);
-            setPaymentLines(prev => {
-              const exists = prev.some(line => line.invoiceId === targetInvId);
-              if (!exists) {
-                return [{
-                  id: Math.random().toString(36).substr(2, 9),
-                  monto: 0,
-                  tipoTransaccion: "Pago",
-                  fechaTransaccion: new Date(),
-                  invoiceId: targetInvId
-                }];
-              }
-              return prev;
-            });
-          }
         }
       });
+      flushInvoices();
+    };
+
+    // Escuchar facturas por clientId y clienteId sin disparar getDocs repetitivos en cada evento de snapshot
+    const unsubs = targetIds.flatMap((cid) => {
+      const uByClientId = onSnapshot(query(collection(db, "facturas"), where("clientId", "==", cid)), applyInvoiceSnap);
+      const uByClienteId = onSnapshot(query(collection(db, "facturas"), where("clienteId", "==", cid)), applyInvoiceSnap);
+      return [uByClientId, uByClienteId];
     });
 
     return () => {
       unsubs.forEach((unsub: any) => unsub());
       unsubsPayments.forEach((unsub: any) => unsub());
     };
-  }, [activeClientIds, clients, searchParams]);
+  }, [activeClientIdsKey, searchParams]);
 
   const accountMetrics = useMemo(() => {
     if (!isGenerated || !selectedClientId || !currentClient || !dateFrom || !dateTo) return null;
@@ -413,39 +442,44 @@ export default function CobranzasPage() {
     };
   }, [invoicesWithBalance, selectedInvoices]);
 
-    const handleDeleteCreditNote = async (itemOrId: any) => {
+  const handleDeleteCreditNote = async (itemOrId: any) => {
     if (isReadOnly) return;
     const item = typeof itemOrId === 'object' ? itemOrId : allCreditNotes.find(n => n.id === itemOrId) || { id: itemOrId };
     const montoDisplay = Number(item.monto || 0).toFixed(2);
-    if (!confirm(`¿Seguro que deseas eliminar esta Nota de Crédito por ${montoDisplay}? Esta acción la removerá del sistema y restaurará el saldo del socio.`)) return;
+    if (!confirm(`¿Seguro que deseas eliminar esta Nota de Crédito por $${montoDisplay}? Esta acción la removerá del sistema y restaurará el saldo del socio.`)) return;
 
     try {
       const batch = writeBatch(db);
       const nowServer = serverTimestamp();
 
-      // 1. Eliminar de colección payments si existe
+      // 1. Eliminar de colección payments si existe por ID
       try {
         const pRef = doc(db, "payments", item.id);
         const pSnap = await getDoc(pRef);
         if (pSnap.exists()) {
           batch.delete(pRef);
         }
-      } catch {}
+      } catch (errPayments) {
+        console.warn("Error verificando doc payments:", errPayments);
+      }
 
-      // 2. Si vino de una factura o tiene facturaId, revertir en la factura
-      const targetFacturaId = item.facturaId;
-      if (targetFacturaId && targetFacturaId !== "SIN_FACTURA") {
-        const invRef = doc(db, "facturas", targetFacturaId);
-        const invSnap = await getDoc(invRef);
-        if (invSnap.exists()) {
-          const invData = invSnap.data();
-          const currentPagos = Array.isArray(invData.pagosYajustes) ? invData.pagosYajustes : (Array.isArray(invData.pagosAjustes) ? invData.pagosAjustes : []);
+      // 2. Revertir en facturas si está registrada en pagosYajustes de alguna factura
+      for (const inv of allInvoices) {
+        const currentPagos = Array.isArray(inv.pagosYajustes) 
+          ? inv.pagosYajustes 
+          : (Array.isArray(inv.pagosAjustes) ? inv.pagosAjustes : []);
+        
+        const hasPayment = currentPagos.some((p: any) => p.id === item.id);
+        const isTargetInv = item.facturaId && inv.id === item.facturaId;
+
+        if (hasPayment || isTargetInv) {
+          const invRef = doc(db, "facturas", inv.id);
           const updatedPagos = currentPagos.filter((p: any) => p.id !== item.id);
           const totalAbonado = updatedPagos.reduce((acc: number, p: any) => {
             if (p.anulado) return acc;
             return p.tipoTransaccion === 'Reverso' ? acc - Number(p.monto || 0) : acc + Number(p.monto || 0);
           }, 0);
-          const originalTotal = Number(invData.totalFactura || invData.total || 0);
+          const originalTotal = Number(inv.totalFactura || inv.total || 0);
           const nuevoSaldo = Math.max(0, originalTotal - totalAbonado);
           let nuevoEstado: EstadoCobranza = "Por Cobrar";
           if (nuevoSaldo <= 0.01) nuevoEstado = "Pagada";
@@ -460,17 +494,46 @@ export default function CobranzasPage() {
         }
       }
 
+      // 3. Revertir en cliente si está en pagosSaldoInicial
+      const clientsToCheck = (familyGroup && familyGroup.length > 0) ? familyGroup : (currentClient ? [currentClient] : []);
+      for (const c of clientsToCheck) {
+        const currentSI = Array.isArray(c.pagosSaldoInicial) ? c.pagosSaldoInicial : [];
+        if (currentSI.some((p: any) => p.id === item.id)) {
+          const clientRef = doc(db, "clients", c.id);
+          const updatedSI = currentSI.filter((p: any) => p.id !== item.id);
+          batch.update(clientRef, {
+            pagosSaldoInicial: updatedSI,
+            updatedAt: nowServer
+          });
+        }
+      }
+
       await batch.commit();
+
+      // Actualizar estado local inmediatamente
       setDirectPayments(prev => prev.filter(p => p.id !== item.id));
-      toast({ title: "Nota de Crédito Eliminada", description: `Se eliminó la Nota de Crédito por ${montoDisplay} y se restauró el saldo.` });
+      toast({ 
+        title: "Nota de Crédito Eliminada", 
+        description: `Se eliminó la Nota de Crédito por $${montoDisplay} y se restauró el saldo.` 
+      });
+
+      // Recalcular métricas en pantalla
+      setIsGenerated(false);
+      setTimeout(() => {
+        handleGenerateClick();
+      }, 300);
     } catch (error: any) {
       console.error("Error al eliminar nota de crédito:", error);
-      toast({ variant: "destructive", title: "Error al eliminar", description: error?.message || "Ocurrió un error en la base de datos." });
+      toast({ 
+        variant: "destructive", 
+        title: "Error al eliminar", 
+        description: error?.message || "Ocurrió un error en la base de datos." 
+      });
     }
   };
 
   const handleConfirmPayments = async () => {
-    if (isReadOnly || !selectedClientId || paymentLines.length === 0) return;
+    if (isReadOnly || processing || !selectedClientId || paymentLines.length === 0) return;
     
     const invalidLine = paymentLines.find(l => !l.invoiceId || !l.monto);
     if (invalidLine) {
@@ -761,15 +824,26 @@ export default function CobranzasPage() {
             </>
           )}
           {isAdmin && currentClient && (
-            <Button 
-              type="button"
-              variant="outline"
-              onClick={() => setIsResetModalOpen(true)}
-              className="border-amber-400 dark:border-amber-700 text-amber-700 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/30 font-black uppercase text-xs tracking-wider h-14 px-6 rounded-2xl gap-2 shadow-sm"
-            >
-              <RotateCcw className="h-4 w-4" />
-              Reiniciar Cobros por Mes
-            </Button>
+            <>
+              <Button 
+                type="button"
+                onClick={() => setIsPagoCascadaModalOpen(true)}
+                className="bg-emerald-600 hover:bg-emerald-700 text-white font-black uppercase text-xs tracking-wider h-14 px-6 rounded-2xl gap-2 shadow-lg shadow-emerald-600/20 active:scale-95 transition-all"
+                title="Cobrar automáticamente facturas pendientes desde la más antigua (FIFO)"
+              >
+                <Sparkles className="h-4 w-4" />
+                Cobro Cascada (FIFO)
+              </Button>
+              <Button 
+                type="button"
+                variant="outline"
+                onClick={() => setIsResetModalOpen(true)}
+                className="border-amber-400 dark:border-amber-700 text-amber-700 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/30 font-black uppercase text-xs tracking-wider h-14 px-6 rounded-2xl gap-2 shadow-sm"
+              >
+                <RotateCcw className="h-4 w-4" />
+                Reiniciar Cobros por Mes
+              </Button>
+            </>
           )}
           <Button 
             onClick={handleGenerateClick}
@@ -829,6 +903,17 @@ export default function CobranzasPage() {
             )}
             {currentClient && !isReadOnly && (
               <div className="flex items-center gap-2">
+                {isAdmin && (
+                  <Button
+                    type="button"
+                    onClick={() => setIsPagoCascadaModalOpen(true)}
+                    className="bg-emerald-600 hover:bg-emerald-700 text-white font-black uppercase text-xs tracking-wider h-11 px-4 rounded-2xl gap-2 shadow-sm"
+                    title="Cobrar automáticamente facturas pendientes desde la más antigua (FIFO)"
+                  >
+                    <Sparkles className="h-4 w-4" />
+                    Cobro Cascada (FIFO)
+                  </Button>
+                )}
                 <Button
                   type="button"
                   variant="outline"
@@ -1110,6 +1195,23 @@ export default function CobranzasPage() {
         clientName={currentClient?.displayName || currentClient?.name || ""}
         isReadOnly={isReadOnly}
       />
+      {currentClient && (
+        <PagoCascadaModal
+          isOpen={isPagoCascadaModalOpen}
+          onClose={() => setIsPagoCascadaModalOpen(false)}
+          client={currentClient}
+          allClients={clients}
+          invoices={allInvoices}
+          familyGroup={familyGroup}
+          isConsolidatedDefault={isConsolidated}
+          onSuccess={() => {
+            setIsGenerated(false);
+            setTimeout(() => {
+              handleGenerateClick();
+            }, 300);
+          }}
+        />
+      )}
     </div>
   );
 }

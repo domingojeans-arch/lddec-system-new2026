@@ -1,7 +1,7 @@
 
 "use client";
 
-import React, { useState, useMemo, useEffect } from "react";
+import React, { useState, useMemo, useEffect, useCallback } from "react";
 import { Search, Building2, UserPlus, Filter, Download, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -20,7 +20,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { db } from "@/lib/firebase";
 import { 
   collection, 
-  onSnapshot, 
+  getDocs, 
   addDoc, 
   updateDoc, 
   deleteDoc, 
@@ -29,68 +29,117 @@ import {
 } from "firebase/firestore";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
+import {
+  CLIENTES_TTL_MS,
+  getClientesCache,
+  setClientesCache,
+  invalidateClientesCache,
+  fetchClientesOnce,
+} from "@/lib/clientes-session-cache";
+
+function mapClientsSnapshot(docs: any[]): Client[] {
+  const clientsData = docs.map(docSnap => {
+    const data = docSnap.data();
+    
+    const rawClass = (data.classification || data.clasificacion || "nacional").toString().toLowerCase().trim();
+    let normalizedClass: "nacional" | "socio" | "especial" | "moroso" | "temporal" = "nacional";
+
+    if (rawClass.includes("temporal")) normalizedClass = "temporal";
+    else if (rawClass.includes("moroso")) normalizedClass = "moroso";
+    else if (rawClass.includes("socio")) normalizedClass = "socio";
+    else if (rawClass.includes("especial")) normalizedClass = "especial";
+    else if (rawClass.includes("nacional")) normalizedClass = "nacional";
+
+    const fName = (data.firstName || data.nombre || "").toString().trim();
+    const lName = (data.lastName || data.apellido || "").toString().trim();
+
+    return {
+      id: docSnap.id,
+      ...data,
+      firstName: fName,
+      lastName: lName,
+      idNumber: data.idNumber || data.identificacion || data.ruc || data.cedula || "",
+      baseDebt: Number(data.baseDebt !== undefined ? data.baseDebt : (data.saldoInicial !== undefined ? data.saldoInicial : 0)),
+      classification: normalizedClass,
+      parentClientId: data.parentClientId || "",
+      parentClientName: data.parentClientName || ""
+    } as Client;
+  });
+
+  return clientsData.sort((a, b) => {
+    const nameA = (a.name || a.nombre || `${a.lastName} ${a.firstName}`).trim().toUpperCase();
+    const nameB = (b.name || b.nombre || `${b.lastName} ${b.firstName}`).trim().toUpperCase();
+    return nameA.localeCompare(nameB, 'es', { sensitivity: 'base' });
+  });
+}
 
 export default function ClientesPage() {
-  const [clients, setClients] = useState<Client[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { toast } = useToast();
+  const { user, loading: authLoading } = useAuth();
+
+  const _initCache = getClientesCache(user?.uid, user?.role);
+  const [clients, setClients] = useState<Client[]>(() => _initCache?.clients ?? []);
+  const [loading, setLoading] = useState(!_initCache);
+  const [inputSearch, setInputSearch] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
   const [typeFilter, setTypeFilter] = useState<"all" | "regular" | "temporal">("all");
   const [isSheetOpen, setIsSheetOpen] = useState(false);
   const [editingClient, setEditingClient] = useState<Client | undefined>(undefined);
-  const { toast } = useToast();
-  const { user } = useAuth();
 
   const isReadOnly = user?.role === "socio";
 
   useEffect(() => {
-    if (!db) return;
+    const timer = setTimeout(() => setSearchTerm(inputSearch), 200);
+    return () => clearTimeout(timer);
+  }, [inputSearch]);
 
-    const q = query(collection(db, "clients"));
-    
-    const unsubscribe = onSnapshot(q, (snapshot) => {
-      const clientsData = snapshot.docs.map(doc => {
-        const data = doc.data();
-        
-        const rawClass = (data.classification || data.clasificacion || "nacional").toString().toLowerCase().trim();
-        let normalizedClass: "nacional" | "socio" | "especial" | "moroso" | "temporal" = "nacional";
+  const loadClients = useCallback(async (force: boolean = false) => {
+    if (!db || !user) return;
 
-        if (rawClass.includes("temporal")) normalizedClass = "temporal";
-        else if (rawClass.includes("moroso")) normalizedClass = "moroso";
-        else if (rawClass.includes("socio")) normalizedClass = "socio";
-        else if (rawClass.includes("especial")) normalizedClass = "especial";
-        else if (rawClass.includes("nacional")) normalizedClass = "nacional";
+    if (!force) {
+      const cached = getClientesCache(user.uid, user.role);
+      if (cached) {
+        setClients(cached.clients);
+        setLoading(false);
+        if (Date.now() - cached.fetchedAt <= CLIENTES_TTL_MS) {
+          return;
+        }
+      } else {
+        setLoading(true);
+      }
+    }
 
-        const fName = (data.firstName || data.nombre || "").toString().trim();
-        const lName = (data.lastName || data.apellido || "").toString().trim();
-
-        return {
-          id: doc.id,
-          ...data,
-          firstName: fName,
-          lastName: lName,
-          idNumber: data.idNumber || data.identificacion || data.ruc || data.cedula || "",
-          baseDebt: Number(data.baseDebt !== undefined ? data.baseDebt : (data.saldoInicial !== undefined ? data.saldoInicial : 0)),
-          classification: normalizedClass,
-          parentClientId: data.parentClientId || "",
-          parentClientName: data.parentClientName || ""
-        } as Client;
+    try {
+      const sorted = await fetchClientesOnce(user.uid, user.role, async () => {
+        const snapshot = await getDocs(query(collection(db, "clients")));
+        return mapClientsSnapshot(snapshot.docs);
       });
-      
-      const sorted = clientsData.sort((a, b) => {
-        const nameA = (a.name || a.nombre || `${a.lastName} ${a.firstName}`).trim().toUpperCase();
-        const nameB = (b.name || b.nombre || `${b.lastName} ${b.firstName}`).trim().toUpperCase();
-        return nameA.localeCompare(nameB, 'es', { sensitivity: 'base' });
-      });
-
       setClients(sorted);
-      setLoading(false);
-    }, (error) => {
+      setClientesCache(user.uid, user.role, sorted);
+    } catch (error) {
       console.error("Error fetching clients:", error);
+    } finally {
       setLoading(false);
-    });
+    }
+  }, [user]);
 
-    return () => unsubscribe();
-  }, []);
+  useEffect(() => {
+    if (authLoading || !user) return;
+    loadClients(false);
+  }, [authLoading, user, loadClients]);
+
+  // Revalidar en segundo plano al volver a enfocar la ventana si la caché expiró (cambios desde otros dispositivos)
+  useEffect(() => {
+    if (!user) return;
+    const onFocus = () => {
+      const cached = getClientesCache(user.uid, user.role);
+      if (!cached || Date.now() - cached.fetchedAt > CLIENTES_TTL_MS) {
+        loadClients(false);
+      }
+    };
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [user, loadClients]);
 
   const isBodeguero = user?.role === "bodega";
 
@@ -114,42 +163,45 @@ export default function ClientesPage() {
   }, [clients]);
 
   const filteredClients = useMemo(() => {
+    const term = searchTerm.trim().toLowerCase();
+    const rawTerm = searchTerm.trim();
+    if (!term && typeFilter === "all") return clients;
     return clients.filter(c => {
-      const matchesSearch = 
-        (c.name || "").toLowerCase().includes(searchTerm.toLowerCase()) || 
-        (c.idNumber || "").includes(searchTerm);
-      if (!matchesSearch) return false;
-
-      if (typeFilter === "regular") return c.classification !== "temporal";
-      if (typeFilter === "temporal") return c.classification === "temporal";
-      return true;
+      if (typeFilter === "regular" && c.classification === "temporal") return false;
+      if (typeFilter === "temporal" && c.classification !== "temporal") return false;
+      if (!term) return true;
+      return (c.name || "").toLowerCase().includes(term) || (c.idNumber || "").includes(rawTerm);
     });
   }, [clients, searchTerm, typeFilter]);
 
-  const handleOpenNew = () => {
+  const handleOpenNew = useCallback(() => {
     if (!canEdit) {
       toast({ variant: "destructive", title: "Acceso Denegado" });
       return;
     }
     setEditingClient(undefined);
     setIsSheetOpen(true);
-  };
+  }, [canEdit, toast]);
 
-  const handleEdit = (client: Client) => {
+  const handleEdit = useCallback((client: Client) => {
     if (!canEdit) {
       toast({ variant: "destructive", title: "Acceso Denegado" });
       return;
     }
     setEditingClient(client);
     setIsSheetOpen(true);
-  };
+  }, [canEdit, toast]);
 
-  const handleView = (client: Client) => {
+  const handleView = useCallback((client: Client) => {
     setEditingClient(client);
     setIsSheetOpen(true);
-  };
+  }, []);
 
-  const handleDelete = async (id: string) => {
+  const handlePrint = useCallback(() => {
+    window.print();
+  }, []);
+
+  const handleDelete = useCallback(async (id: string) => {
     if (!canDelete) {
       toast({ variant: "destructive", title: "Acceso Denegado", description: "No tiene permisos para eliminar registros." });
       return;
@@ -157,12 +209,14 @@ export default function ClientesPage() {
     
     try {
       await deleteDoc(doc(db, "clients", id));
+      invalidateClientesCache();
+      await loadClients(true);
       toast({ title: "Socio eliminado", description: "El registro ha sido retirado de la base de datos." });
     } catch (error) {
       console.error("Error deleting client:", error);
       toast({ variant: "destructive", title: "Error", description: "No se pudo eliminar el registro." });
     }
-  };
+  }, [canDelete, toast, loadClients]);
 
   const handleFormSubmit = async (data: ClientInput) => {
     if (!canEdit) {
@@ -196,7 +250,9 @@ export default function ClientesPage() {
         });
         toast({ title: "Cliente Registrado" });
       }
+      invalidateClientesCache();
       setIsSheetOpen(false);
+      await loadClients(true);
     } catch (error) {
       console.error("Error saving client:", error);
       toast({ 
@@ -230,7 +286,7 @@ export default function ClientesPage() {
         <div className="flex flex-col sm:flex-row items-center gap-3 w-full lg:w-auto">
           <div className="relative w-full sm:w-64">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-            <Input placeholder="Buscar por cédula o RUC..." className="pl-10 erp-input" value={searchTerm} onChange={e => setSearchTerm(e.target.value)} />
+            <Input placeholder="Buscar por cédula o RUC..." className="pl-10 erp-input" value={inputSearch} onChange={e => setInputSearch(e.target.value)} />
           </div>
 
           <div className="flex items-center gap-1 p-1 bg-muted/40 rounded-xl border border-border w-full sm:w-auto justify-center">
@@ -295,7 +351,7 @@ export default function ClientesPage() {
             allClients={clients}
             onEdit={handleEdit} 
             onView={handleView} 
-            onPrint={() => window.print()} 
+            onPrint={handlePrint} 
             onDelete={handleDelete} 
             hideFinancials={hideFinancials}
             canDelete={canDelete}

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useCallback } from "react";
 import { 
   Building, 
   Plus, 
@@ -62,7 +62,8 @@ import { useToast } from "@/hooks/use-toast";
 import { db } from "@/lib/firebase";
 import { 
   collection, 
-  onSnapshot, 
+  getDocs,
+  getDoc,
   query, 
   doc, 
   addDoc, 
@@ -74,6 +75,7 @@ import {
   updateDoc
 } from "firebase/firestore";
 import { useAuth } from "@/hooks/use-auth";
+import { getTabCache, setTabCache, invalidateTabCachePrefix, fetchTabOnce } from "@/lib/tab-session-cache";
 import { cn } from "@/lib/utils";
 import { format, parseISO, isValid } from "date-fns";
 import { es } from "date-fns/locale";
@@ -88,9 +90,12 @@ export default function BancosPage() {
   const isReadOnly = user?.role === "socio";
   const cannotEdit = isContador || isReadOnly;
   
-  const [accounts, setAccounts] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
+  const _initAccounts = getTabCache<any[]>(user?.uid, user?.role, "bancos:accounts");
+  const [accounts, setAccounts] = useState<any[]>(() => _initAccounts?.data ?? []);
+  const [loading, setLoading] = useState(!_initAccounts);
   const [processing, setProcessing] = useState(false);
+  const [creatingAccount, setCreatingAccount] = useState(false);
+  const [deletingTxId, setDeletingTxId] = useState<string | null>(null);
   const [mostrarOcultas, setMostrarOcultas] = useState(false);
 
   // Form states
@@ -117,36 +122,102 @@ export default function BancosPage() {
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
   const [accountToDelete, setAccountToDelete] = useState<any>(null);
   
-  // Load Accounts
-  useEffect(() => {
-    if (!db) return;
-    const unsub = onSnapshot(collection(db, "cuentas_bancarias"), (snap) => {
-      const allAccounts = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-      setAccounts(allAccounts);
-      setLoading(false);
-    });
-    return () => unsub();
-  }, []);
+  const BANCOS_TTL = 60 * 1000;
 
-  // Load Transactions for Selected Account
-  useEffect(() => {
-    if (!selectedAccount || !db) return;
-    setHistoryLoading(true);
-    const unsub = onSnapshot(
-      query(collection(db, "cuentas_bancarias", selectedAccount.id, "transacciones"), orderBy("fecha", "desc")), 
-      (snap) => {
-        setHistory(snap.docs.map(d => ({ id: d.id, ...d.data() })));
-        setHistoryLoading(false);
+  // Load Accounts (caché en memoria aislada por usuario/rol, sin onSnapshot permanente)
+  const loadAccounts = useCallback(async (force: boolean = false) => {
+    if (!db || !user) return;
+    if (!force) {
+      const cached = getTabCache<any[]>(user.uid, user.role, "bancos:accounts");
+      if (cached) {
+        setAccounts(cached.data);
+        setLoading(false);
+        if (Date.now() - cached.fetchedAt <= BANCOS_TTL) return;
       }
-    );
-    return () => unsub();
-  }, [selectedAccount]);
+    }
+    try {
+      const allAccounts = await fetchTabOnce(user.uid, user.role, "bancos:accounts", async () => {
+        const snap = await getDocs(collection(db, "cuentas_bancarias"));
+        return snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      });
+      setAccounts(allAccounts);
+      setTabCache(user.uid, user.role, "bancos:accounts", allAccounts);
+    } catch (err) {
+      console.warn("Error cargando cuentas bancarias:", err);
+    } finally {
+      setLoading(false);
+    }
+  }, [user]);
+
+  useEffect(() => {
+    if (!user) return;
+    loadAccounts(false);
+  }, [user, loadAccounts]);
+
+  // Load Transactions for Selected Account (caché por cuenta con TTL 60 s, sin onSnapshot permanente)
+  const loadAccountHistory = useCallback(async (accountId: string, force: boolean = false) => {
+    if (!db || !user || !accountId) return;
+    const txKey = `bancos:tx:${accountId}`;
+    if (!force) {
+      const cached = getTabCache<any[]>(user.uid, user.role, txKey);
+      if (cached) {
+        setHistory(cached.data);
+        setHistoryLoading(false);
+        if (Date.now() - cached.fetchedAt <= BANCOS_TTL) return;
+      } else {
+        setHistoryLoading(true);
+      }
+    } else {
+      setHistoryLoading(true);
+    }
+
+    try {
+      const list = await fetchTabOnce(user.uid, user.role, txKey, async () => {
+        const snap = await getDocs(
+          query(collection(db, "cuentas_bancarias", accountId, "transacciones"), orderBy("fecha", "desc"))
+        );
+        return snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      });
+      setHistory(list);
+      setTabCache(user.uid, user.role, txKey, list);
+    } catch (err) {
+      console.warn("Error cargando transacciones bancarias:", err);
+    } finally {
+      setHistoryLoading(false);
+    }
+  }, [user]);
+
+  useEffect(() => {
+    if (!selectedAccount?.id || !user) return;
+    loadAccountHistory(selectedAccount.id, false);
+  }, [selectedAccount?.id, user, loadAccountHistory]);
+
+  // Revalidar en segundo plano al recuperar foco si expiró el TTL (sincroniza cambios de otros dispositivos)
+  useEffect(() => {
+    if (!user) return;
+    const onFocus = () => {
+      const accCached = getTabCache(user.uid, user.role, "bancos:accounts");
+      if (!accCached || Date.now() - accCached.fetchedAt > BANCOS_TTL) {
+        loadAccounts(false);
+      }
+      if (selectedAccount?.id) {
+        const txCached = getTabCache(user.uid, user.role, `bancos:tx:${selectedAccount.id}`);
+        if (!txCached || Date.now() - txCached.fetchedAt > BANCOS_TTL) {
+          loadAccountHistory(selectedAccount.id, false);
+        }
+      }
+    };
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [user, selectedAccount?.id, loadAccounts, loadAccountHistory]);
 
   // Cuenta activa reactiva sincronizada
   const activeAccount = useMemo(() => {
     if (!selectedAccount) return null;
     return accounts.find(a => a.id === selectedAccount.id) || selectedAccount;
   }, [selectedAccount, accounts]);
+
+  const activeAccountSaldoInicial = Number(activeAccount?.saldoInicial || 0);
 
   // Cálculo dinámico cronológico del historial y saldos correlativos matemáticos
   const processedHistory = useMemo(() => {
@@ -174,8 +245,7 @@ export default function BancosPage() {
     });
 
     // 2. Acumular saldo desde el saldo inicial de la cuenta
-    const saldoInicial = Number(activeAccount?.saldoInicial || 0);
-    let runningBalance = saldoInicial;
+    let runningBalance = activeAccountSaldoInicial;
 
     const withBalances = sortedAsc.map((tx) => {
       const isDeposito = tx.tipo === "Deposito";
@@ -190,16 +260,17 @@ export default function BancosPage() {
 
     // 3. Devolver orden descendente (más reciente arriba) para la vista del Estado de Cuenta
     return withBalances.reverse();
-  }, [history, activeAccount]);
+  }, [history, activeAccountSaldoInicial]);
 
   const handleCreateAccount = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (cannotEdit) return;
+    if (cannotEdit || creatingAccount) return;
     if (!accForm.nombre) {
       toast({ variant: "destructive", title: "Datos incompletos" });
       return;
     }
 
+    setCreatingAccount(true);
     try {
       const saldo = parseFloat(accForm.saldoInicial) || 0;
       await addDoc(collection(db, "cuentas_bancarias"), { 
@@ -211,10 +282,14 @@ export default function BancosPage() {
         activa: true 
       });
       
+      invalidateTabCachePrefix(user?.uid, user?.role, "bancos:accounts");
+      loadAccounts(true);
       setAccForm({ nombre: "", tipo: "Banco", saldoInicial: "0" });
       toast({ title: "Cuenta Maestro Creada" });
     } catch (e) { 
       toast({ variant: "destructive", title: "Error al crear cuenta" }); 
+    } finally {
+      setCreatingAccount(false);
     }
   };
 
@@ -234,9 +309,10 @@ export default function BancosPage() {
     try {
       const batch = writeBatch(db);
       const accRef = doc(db, "cuentas_bancarias", accountId);
-      const accSnap = accounts.find(a => a.id === accountId);
-      
-      if (!accSnap) throw new Error("Cuenta no encontrada");
+      // Leer saldo actualizado directo de Firestore (nunca depender de caché en operaciones financieras)
+      const freshAccDoc = await getDoc(accRef);
+      if (!freshAccDoc.exists()) throw new Error("Cuenta no encontrada");
+      const accSnap = freshAccDoc.data();
 
       const impact = tipo === "Deposito" ? montoNum : -montoNum;
       const nuevoSaldo = (accSnap.saldoActual || 0) + impact;
@@ -261,6 +337,12 @@ export default function BancosPage() {
       });
 
       await batch.commit();
+      invalidateTabCachePrefix(user?.uid, user?.role, "bancos:accounts");
+      invalidateTabCachePrefix(user?.uid, user?.role, `bancos:tx:${accountId}`);
+      loadAccounts(true);
+      if (selectedAccount?.id === accountId) {
+        loadAccountHistory(accountId, true);
+      }
       
       toast({ title: "Movimiento Registrado", description: `Saldo actualizado: $${nuevoSaldo.toFixed(2)}` });
       setIsRegisterOpen(false);
@@ -279,6 +361,8 @@ export default function BancosPage() {
     }
     try {
       await deleteDoc(doc(db, "cuentas_bancarias", accountToDelete.id));
+      invalidateTabCachePrefix(user?.uid, user?.role, "bancos:");
+      loadAccounts(true);
       toast({ title: "Cuenta Eliminada", description: "El registro ha sido removido del sistema." });
       setIsDeleteOpen(false);
       setAccountToDelete(null);
@@ -292,8 +376,11 @@ export default function BancosPage() {
       toast({ variant: "destructive", title: "Acceso Denegado" });
       return;
     }
+    if (account.activa === false) return; // Evitar escritura innecesaria
     try {
       await updateDoc(doc(db, "cuentas_bancarias", account.id), { activa: false });
+      invalidateTabCachePrefix(user?.uid, user?.role, "bancos:accounts");
+      loadAccounts(true);
       toast({ title: "Cuenta Desactivada" });
     } catch (e) {
       toast({ variant: "destructive", title: "Error" });
@@ -301,18 +388,20 @@ export default function BancosPage() {
   };
 
   const handleDeleteTransaction = async (tx: any) => {
-    if (!isAdmin || !selectedAccount) {
-      toast({ variant: "destructive", title: "Acceso Denegado" });
+    if (!isAdmin || !selectedAccount || deletingTxId) {
+      if (!isAdmin) toast({ variant: "destructive", title: "Acceso Denegado" });
       return;
     }
     
     if (!window.confirm(`¿Estás seguro de eliminar esta transacción de $${tx.monto}? El saldo de la cuenta será recalculado automáticamente.`)) return;
 
+    setDeletingTxId(tx.id);
     try {
       const batch = writeBatch(db);
       const accRef = doc(db, "cuentas_bancarias", selectedAccount.id);
-      
-      const freshAccount = accounts.find(a => a.id === selectedAccount.id) || selectedAccount;
+      // Leer saldo actualizado directo de Firestore antes de recalcular
+      const freshAccDoc = await getDoc(accRef);
+      const freshAccount = freshAccDoc.exists() ? freshAccDoc.data() : (accounts.find(a => a.id === selectedAccount.id) || selectedAccount);
       
       const impact = tx.tipo === "Deposito" ? -tx.monto : tx.monto;
       const nuevoSaldo = (freshAccount.saldoActual || 0) + impact;
@@ -323,10 +412,16 @@ export default function BancosPage() {
       batch.update(accRef, { saldoActual: nuevoSaldo });
       
       await batch.commit();
+      invalidateTabCachePrefix(user?.uid, user?.role, "bancos:accounts");
+      invalidateTabCachePrefix(user?.uid, user?.role, `bancos:tx:${selectedAccount.id}`);
+      loadAccounts(true);
+      loadAccountHistory(selectedAccount.id, true);
       
       toast({ title: "Movimiento Eliminado", description: `Saldo recalculado: $${nuevoSaldo.toFixed(2)}` });
     } catch (e) {
       toast({ variant: "destructive", title: "Error al eliminar transacción" });
+    } finally {
+      setDeletingTxId(null);
     }
   };
 
@@ -335,8 +430,11 @@ export default function BancosPage() {
       toast({ variant: "destructive", title: "Acceso Denegado" });
       return;
     }
+    if (account.activa === true) return; // Evitar escritura innecesaria
     try {
       await updateDoc(doc(db, "cuentas_bancarias", account.id), { activa: true });
+      invalidateTabCachePrefix(user?.uid, user?.role, "bancos:accounts");
+      loadAccounts(true);
       toast({ title: "Cuenta Restaurada" });
     } catch (e) {
       toast({ variant: "destructive", title: "Error" });

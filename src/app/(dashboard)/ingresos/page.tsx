@@ -28,12 +28,21 @@ import {
   orderBy,
   where,
   getDocs,
-  getDoc,
   setDoc,
   Timestamp,
-  serverTimestamp,
-  onSnapshot
+  serverTimestamp
 } from "firebase/firestore";
+import {
+  ENTRIES_TTL_MS,
+  CATALOGS_TTL_MS,
+  getCachedEntriesRange,
+  setCachedEntriesRange,
+  invalidateEntriesCache,
+  getCachedFormData,
+  setCachedFormData,
+  invalidateClientsCache,
+  fetchOnce,
+} from "@/lib/ingresos-session-cache";
 import { EntryTable as ActualEntryTable } from "@/components/ingresos/entry-table";
 import { EntryForm as ActualEntryForm } from "@/components/ingresos/entry-form";
 import { EntryDetail as ActualEntryDetail } from "@/components/ingresos/entry-detail";
@@ -115,17 +124,25 @@ function mapFirestoreToEntry(docSnap: any): Entry {
 }
 
 export default function IngresosPage() {
-  const [entries, setEntries] = useState<Entry[]>([]);
-  const [clients, setClients] = useState<any[]>([]);
-  const [garmentCatalog, setGarmentCatalog] = useState<string[]>([]);
-  const [processCatalog, setProcessCatalog] = useState<string[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { toast } = useToast();
+  const { user } = useAuth();
+
+  const [dateFrom, setDateFrom] = useState(() => { const d = new Date(); d.setDate(1); return d.toISOString().split('T')[0]; });
+  const [dateTo, setDateTo] = useState(() => new Date().toISOString().split('T')[0]);
+
+  const initialRangeKey = `${dateFrom}|${dateTo}`;
+  const _initEntries = getCachedEntriesRange(user?.uid, user?.role, initialRangeKey);
+  const _initForm = getCachedFormData(user?.uid, user?.role);
+
+  const [entries, setEntries] = useState<Entry[]>(() => _initEntries?.entries ?? []);
+  const [clients, setClients] = useState<any[]>(() => _initForm?.clients ?? []);
+  const [garmentCatalog, setGarmentCatalog] = useState<string[]>(() => _initForm?.garmentCatalog ?? []);
+  const [processCatalog, setProcessCatalog] = useState<string[]>(() => _initForm?.processCatalog ?? []);
+  const [loading, setLoading] = useState(!_initEntries);
   const [submitting, setSubmitting] = useState(false);
   
   const [inputSearch, setInputSearch] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
-  const [dateFrom, setDateFrom] = useState(() => { const d = new Date(); d.setDate(1); return d.toISOString().split('T')[0]; });
-  const [dateTo, setDateTo] = useState(() => new Date().toISOString().split('T')[0]);
   
   const [isSheetOpen, setIsSheetOpen] = useState(false);
   const [isDetailOpen, setIsDetailOpen] = useState(false);
@@ -136,9 +153,6 @@ export default function IngresosPage() {
   const [isFromOpen, setIsFromOpen] = useState(false);
   const [isToOpen, setIsToOpen] = useState(false);
   
-  const { toast } = useToast();
-  const { user } = useAuth();
-  
   const isReadOnly = user?.role === "socio";
 
   useEffect(() => {
@@ -146,50 +160,131 @@ export default function IngresosPage() {
     return () => clearTimeout(timer);
   }, [inputSearch]);
 
-  const loadEntries = useCallback(async () => {
-    if (!db) return;
-    setLoading(true);
+  const loadEntries = useCallback(async (force: boolean = false) => {
+    if (!db || !dateFrom || !dateTo) return;
+    const rangeKey = `${dateFrom}|${dateTo}`;
+
+    if (!force) {
+      const cached = getCachedEntriesRange(user?.uid, user?.role, rangeKey);
+      if (cached) {
+        setEntries(cached.entries);
+        setLoading(false);
+        if (Date.now() - cached.fetchedAt <= ENTRIES_TTL_MS) {
+          return;
+        }
+      } else {
+        setLoading(true);
+      }
+    } else {
+      setLoading(true);
+    }
+
     try {
-      const fromTs = Timestamp.fromDate(new Date(dateFrom + "T00:00:00"));
-      const toTs = Timestamp.fromDate(new Date(dateTo + "T23:59:59"));
-      const q = query(collection(db, "entries"), where("date", ">=", fromTs), where("date", "<=", toTs), orderBy("date", "desc"), limit(300));
-      const snapshot = await getDocs(q);
-      setEntries(snapshot.docs.map(docSnap => mapFirestoreToEntry(docSnap)));
-    } catch (error) { console.warn(error); } finally { setLoading(false); }
-  }, [dateFrom, dateTo]);
+      const mapped = await fetchOnce(
+        user?.uid,
+        user?.role,
+        `entries:${rangeKey}`,
+        async () => {
+          const fromTs = Timestamp.fromDate(new Date(dateFrom + "T00:00:00"));
+          const toTs = Timestamp.fromDate(new Date(dateTo + "T23:59:59"));
+          const q = query(
+            collection(db, "entries"),
+            where("date", ">=", fromTs),
+            where("date", "<=", toTs),
+            orderBy("date", "desc"),
+            limit(300)
+          );
+          const snapshot = await getDocs(q);
+          return snapshot.docs.map(docSnap => mapFirestoreToEntry(docSnap));
+        }
+      );
+      setEntries(mapped);
+      setCachedEntriesRange(user?.uid, user?.role, rangeKey, mapped);
+    } catch (error) {
+      console.warn(error);
+    } finally {
+      setLoading(false);
+    }
+  }, [dateFrom, dateTo, user?.uid, user?.role]);
+
+  // Carga bajo demanda y cacheada de clientes y catálogos (solo al abrir el formulario Nuevo/Editar)
+  // Clientes: pinta al instante desde caché y siempre revalida en segundo plano para reflejar clientes nuevos creados por otros usuarios.
+  const loadFormCatalogs = useCallback(async () => {
+    if (!db) return;
+    const now = Date.now();
+    const cached = getCachedFormData(user?.uid, user?.role);
+    const needCatalogs =
+      !cached?.garmentCatalog ||
+      !cached?.processCatalog ||
+      now - cached.catalogsAt > CATALOGS_TTL_MS;
+
+    if (cached?.clients && clients.length === 0) setClients(cached.clients);
+    if (cached?.garmentCatalog && garmentCatalog.length === 0) setGarmentCatalog(cached.garmentCatalog);
+    if (cached?.processCatalog && processCatalog.length === 0) setProcessCatalog(cached.processCatalog);
+
+    try {
+      const tasks: Promise<void>[] = [];
+
+      // Siempre revalidar clientes al abrir el formulario (sin bloquear si ya hay caché en memoria)
+      tasks.push(
+        fetchOnce(user?.uid, user?.role, "clients", async () => {
+          const snap = await getDocs(collection(db, "clients"));
+          const mapped = snap.docs.map(d => {
+            const data = d.data();
+            const firstName = data.firstName || data.nombre || "";
+            const lastName = data.lastName || data.apellido || "";
+            const name = (data.name || `${lastName} ${firstName}`).trim().toUpperCase();
+            return {
+              id: d.id,
+              ...data,
+              firstName,
+              lastName,
+              name: name || "SIN NOMBRE"
+            };
+          });
+          return mapped.sort((a, b) => a.name.localeCompare(b.name, 'es', { sensitivity: 'base' }));
+        }).then((sorted) => {
+          setClients(sorted);
+          setCachedFormData(user?.uid, user?.role, { clients: sorted, clientsAt: Date.now() });
+        })
+      );
+
+      if (needCatalogs) {
+        tasks.push(
+          fetchOnce(user?.uid, user?.role, "catalogs", async () => {
+            const [prendasSnap, procesosSnap] = await Promise.all([
+              getDocs(query(collection(db, "catalogo_prendas"), where("active", "==", true))),
+              getDocs(query(collection(db, "procesos_tecnicos"), where("active", "==", true)))
+            ]);
+            return {
+              garments: prendasSnap.docs.map(d => d.data().name),
+              processes: procesosSnap.docs.map(d => d.data().name),
+            };
+          }).then(({ garments, processes }) => {
+            setGarmentCatalog(garments);
+            setProcessCatalog(processes);
+            setCachedFormData(user?.uid, user?.role, {
+              garmentCatalog: garments,
+              processCatalog: processes,
+              catalogsAt: Date.now(),
+            });
+          })
+        );
+      }
+
+      await Promise.all(tasks);
+    } catch (error) {
+      console.warn("Error al cargar catálogos del formulario:", error);
+    }
+  }, [user?.uid, user?.role, clients.length, garmentCatalog.length, processCatalog.length]);
 
   useEffect(() => {
-    if (!db) return;
-    const unsubClients = onSnapshot(collection(db, "clients"), (snap) => {
-      const mapped = snap.docs.map(d => {
-        const data = d.data();
-        const firstName = data.firstName || data.nombre || "";
-        const lastName = data.lastName || data.apellido || "";
-        const name = (data.name || `${lastName} ${firstName}`).trim().toUpperCase();
-        return {
-          id: d.id,
-          ...data,
-          firstName,
-          lastName,
-          name: name || "SIN NOMBRE"
-        };
-      });
-      const sorted = mapped.sort((a, b) => a.name.localeCompare(b.name, 'es', { sensitivity: 'base' }));
-      setClients(sorted);
-    });
-    
-    // CARGAR CATÁLOGO DE PRENDAS DESDE NUEVA COLECCIÓN (LDDEC 1.6)
-    const loadCatalogs = async () => {
-      const prendasSnap = await getDocs(query(collection(db, "catalogo_prendas"), where("active", "==", true)));
-      setGarmentCatalog(prendasSnap.docs.map(d => d.data().name));
-      const procesosSnap = await getDocs(query(collection(db, "procesos_tecnicos"), where("active", "==", true)));
-      setProcessCatalog(procesosSnap.docs.map(d => d.data().name));
-    };
-    loadCatalogs();
-    return () => unsubClients();
-  }, []);
+    if (isSheetOpen) {
+      loadFormCatalogs();
+    }
+  }, [isSheetOpen, loadFormCatalogs]);
 
-  useEffect(() => { loadEntries(); }, [loadEntries]);
+  useEffect(() => { loadEntries(false); }, [loadEntries]);
 
   const handleFormSubmit = async (data: any) => {
     setSubmitting(true);
@@ -198,14 +293,42 @@ export default function IngresosPage() {
       const payload = { ...data, lotes: data.lots, entryNumber: normalizedEntryNumber, numeroIngreso: normalizedEntryNumber, loteIdList: data.lots.map((l: any) => getVisibleLotNumber(l)), date: Timestamp.fromDate(new Date(data.entryDate + "T12:00:00")), updatedAt: serverTimestamp() };
       if (editingEntry) await updateDoc(doc(db, "entries", editingEntry.id), payload);
       else await setDoc(doc(db, "entries", normalizedEntryNumber), { ...payload, createdAt: serverTimestamp() });
+      // Si se registró un cliente temporal nuevo desde el formulario, invalidar caché de clientes
+      if (data.clientId && !clients.some(c => c.id === data.clientId)) {
+        invalidateClientsCache(user?.uid, user?.role);
+      }
+      invalidateEntriesCache(user?.uid, user?.role);
       setIsSheetOpen(false);
-      loadEntries();
+      await loadEntries(true);
     } catch (error) { toast({ variant: "destructive", title: "Error al guardar" }); } finally { setSubmitting(false); }
   };
 
-  const filteredEntries = useMemo(() => entries.filter(e => e.entryNumber.toLowerCase().includes(searchTerm.toLowerCase()) || e.clientName.toLowerCase().includes(searchTerm.toLowerCase())), [entries, searchTerm]);
-  const dateFromObj = dateFrom ? parseISO(dateFrom) : undefined;
-  const dateToObj = dateTo ? parseISO(dateTo) : undefined;
+  const handleViewEntry = useCallback((e: Entry) => {
+    setViewingEntry(e);
+    setIsDetailOpen(true);
+  }, []);
+
+  const handleEditEntry = useCallback((e: Entry) => {
+    setEditingEntry(e);
+    setIsSheetOpen(true);
+  }, []);
+
+  const handleDeleteEntry = useCallback(async (id: string) => {
+    await deleteDoc(doc(db, "entries", id));
+    invalidateEntriesCache(user?.uid, user?.role);
+    await loadEntries(true);
+  }, [user?.uid, user?.role, loadEntries]);
+
+  const filteredEntries = useMemo(() => {
+    const term = searchTerm.trim().toLowerCase();
+    if (!term) return entries;
+    return entries.filter(
+      e => e.entryNumber.toLowerCase().includes(term) || e.clientName.toLowerCase().includes(term)
+    );
+  }, [entries, searchTerm]);
+
+  const dateFromObj = useMemo(() => (dateFrom ? parseISO(dateFrom) : undefined), [dateFrom]);
+  const dateToObj = useMemo(() => (dateTo ? parseISO(dateTo) : undefined), [dateTo]);
 
   return (
     <div className="space-y-8 max-w-[1600px] mx-auto animate-in fade-in duration-700">
@@ -236,13 +359,13 @@ export default function IngresosPage() {
               <div className="space-y-1.5"><Label className="text-[10px] font-black uppercase text-muted-foreground tracking-widest ml-1">Buscador ID / Cliente</Label><div className="relative group"><Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" /><Input placeholder="Ej: 4804 o Socio..." className="pl-10 erp-input h-11" value={inputSearch} onChange={e => setInputSearch(e.target.value)} /></div></div>
               <div className="space-y-1.5"><Label className="text-[10px] font-black uppercase text-muted-foreground tracking-widest ml-1">Desde</Label><Popover open={isFromOpen} onOpenChange={setIsFromOpen}><PopoverTrigger asChild><Button variant="outline" className="w-full h-11 erp-input bg-background justify-start text-left font-bold text-xs"><CalendarIcon className="mr-2 h-4 w-4 text-primary" />{dateFromObj && isValid(dateFromObj) ? format(dateFromObj, "dd/MM/yyyy") : "Desde"}</Button></PopoverTrigger><PopoverContent className="w-auto p-0 rounded-2xl overflow-hidden shadow-2xl border-none z-[100]" align="start"><Calendar mode="single" selected={dateFromObj} onSelect={(d) => { setDateFrom(d ? format(d, "yyyy-MM-dd") : ""); setIsFromOpen(false); }} locale={es} initialFocus /></PopoverContent></Popover></div>
               <div className="space-y-1.5"><Label className="text-[10px] font-black uppercase text-muted-foreground tracking-widest ml-1">Hasta</Label><Popover open={isToOpen} onOpenChange={setIsToOpen}><PopoverTrigger asChild><Button variant="outline" className="w-full h-11 erp-input bg-background justify-start text-left font-bold text-xs"><CalendarIcon className="mr-2 h-4 w-4 text-primary" />{dateToObj && isValid(dateToObj) ? format(dateToObj, "dd/MM/yyyy") : "Hasta"}</Button></PopoverTrigger><PopoverContent className="w-auto p-0 rounded-2xl overflow-hidden shadow-2xl border-none z-[100]" align="start"><Calendar mode="single" selected={dateToObj} onSelect={(d) => { setDateTo(d ? format(d, "yyyy-MM-dd") : ""); setIsToOpen(false); }} locale={es} initialFocus /></PopoverContent></Popover></div>
-              <div className="lg:col-span-2 flex items-end"><Button onClick={loadEntries} disabled={loading} className="h-11 px-8 bg-muted hover:bg-muted/80 text-foreground font-black text-[10px] uppercase tracking-widest gap-2 rounded-xl border border-border w-full lg:w-auto">{loading ? <Loader2 className="h-3 w-3 animate-spin" /> : <RefreshCcw className="h-3 w-3" />} Consultar Periodo</Button></div>
+              <div className="lg:col-span-2 flex items-end"><Button onClick={() => loadEntries(true)} disabled={loading} className="h-11 px-8 bg-muted hover:bg-muted/80 text-foreground font-black text-[10px] uppercase tracking-widest gap-2 rounded-xl border border-border w-full lg:w-auto">{loading ? <Loader2 className="h-3 w-3 animate-spin" /> : <RefreshCcw className="h-3 w-3" />} Consultar Periodo</Button></div>
             </div>
           </div>
 
           <div className="min-h-[400px]">
             {loading ? <div className="h-64 flex flex-col items-center justify-center space-y-4"><Loader2 className="h-12 w-12 animate-spin text-primary/20" /><p className="text-[10px] font-black uppercase tracking-[0.3em] text-muted-foreground">Consultando Firestore...</p></div>
-            : filteredEntries.length > 0 ? <ActualEntryTable entries={filteredEntries} onView={(e) => { setViewingEntry(e); setIsDetailOpen(true); }} onEdit={(e) => { setEditingEntry(e); setIsSheetOpen(true); }} onDelete={async (id) => { await deleteDoc(doc(db, "entries", id)); loadEntries(); }} onPrint={(e) => { setViewingEntry(e); setIsDetailOpen(true); }} canEdit={user?.role === "admin" || user?.role === "bodega"} />
+            : filteredEntries.length > 0 ? <ActualEntryTable entries={filteredEntries} onView={handleViewEntry} onEdit={handleEditEntry} onDelete={handleDeleteEntry} onPrint={handleViewEntry} canEdit={user?.role === "admin" || user?.role === "bodega"} />
             : <div className="h-64 rounded-[2.5rem] border-2 border-dashed border-border flex flex-col items-center justify-center text-muted-foreground bg-muted/10"><ArrowDownCircle className="h-12 w-12 mb-4 opacity-20" /><p className="font-black text-sm uppercase tracking-widest">Sin registros en el rango seleccionado</p></div>}
           </div>
         </TabsContent>

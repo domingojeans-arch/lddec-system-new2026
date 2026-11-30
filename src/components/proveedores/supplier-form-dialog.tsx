@@ -16,6 +16,7 @@ import { Loader2, Store, Building2, Phone, Mail, MapPin, CalendarClock, Trash2, 
 interface SupplierFormDialogProps {
   isOpen: boolean;
   onClose: () => void;
+  onSaved?: () => void;
   supplierToEdit?: Supplier | null;
   onSupplierCreated?: (newSupplier: Supplier) => void;
   onDeleteSupplier?: (supplier: Supplier) => void;
@@ -24,6 +25,7 @@ interface SupplierFormDialogProps {
 export function SupplierFormDialog({
   isOpen,
   onClose,
+  onSaved,
   supplierToEdit,
   onSupplierCreated,
   onDeleteSupplier,
@@ -100,12 +102,33 @@ export function SupplierFormDialog({
       };
 
       if (supplierToEdit) {
+        // Evitar escritura innecesaria en Firestore si ningún campo cambió
+        const unchanged =
+          (supplierToEdit.nombre || "") === payload.nombre &&
+          (supplierToEdit.ruc || "") === payload.ruc &&
+          (supplierToEdit.telefono || "") === payload.telefono &&
+          (supplierToEdit.contacto || "") === payload.contacto &&
+          (supplierToEdit.correo || "") === payload.correo &&
+          (supplierToEdit.direccion || "") === payload.direccion &&
+          supplierToEdit.categoriaPrincipal === payload.categoriaPrincipal &&
+          Number(supplierToEdit.diasCreditoHabitual || 30) === payload.diasCreditoHabitual &&
+          (supplierToEdit.notas || "") === payload.notas &&
+          Number(supplierToEdit.saldoInicial || 0) === payload.saldoInicial &&
+          (supplierToEdit.fechaSaldoInicial || undefined) === payload.fechaSaldoInicial &&
+          (supplierToEdit.notasSaldoInicial || undefined) === payload.notasSaldoInicial;
+
+        if (unchanged) {
+          onClose();
+          return;
+        }
+
         await updateDoc(doc(db, "suppliers", supplierToEdit.id), payload);
         toast({
           title: "Proveedor actualizado ✅",
           description: `Los datos de ${nombre} se actualizaron correctamente.`,
           className: "bg-emerald-600 text-white font-bold",
         });
+        onSaved?.();
       } else {
         payload.createdAt = serverTimestamp();
         const docRef = await addDoc(collection(db, "suppliers"), payload);
@@ -117,6 +140,7 @@ export function SupplierFormDialog({
         if (onSupplierCreated) {
           onSupplierCreated({ id: docRef.id, ...payload } as Supplier);
         }
+        onSaved?.();
       }
 
       onClose();

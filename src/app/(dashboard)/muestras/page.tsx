@@ -39,6 +39,7 @@ import {
 } from "firebase/firestore";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/hooks/use-auth";
+import { getTabCache, setTabCache, invalidateTabCachePrefix, fetchTabOnce } from "@/lib/tab-session-cache";
 
 /**
  * MOTOR DE RESOLUCIÓN DE IDENTIDAD VISIBLE (LOTE) (LDDEC 1.1)
@@ -88,76 +89,82 @@ function getEntryVisible(item: any, id?: string): string {
 export default function MuestrasAntiguasPage() {
   const { toast } = useToast();
   const { user } = useAuth();
-  const [entries, setEntries] = useState<any[]>([]);
-  const [outputs, setOutputs] = useState<any[]>([]);
-  const [invoices, setInvoices] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
+  const _initMuestras = getTabCache<{ entries: any[]; outputs: any[]; invoices: any[] }>(user?.uid, user?.role, "muestras:data");
+  const [entries, setEntries] = useState<any[]>(() => _initMuestras?.data.entries ?? []);
+  const [outputs, setOutputs] = useState<any[]>(() => _initMuestras?.data.outputs ?? []);
+  const [invoices, setInvoices] = useState<any[]>(() => _initMuestras?.data.invoices ?? []);
+  const [loading, setLoading] = useState(!_initMuestras);
   const [searchTerm, setSearchTerm] = useState("");
 
   const isReadOnly = user?.role === "socio";
 
   useEffect(() => {
-    if (!db) return;
+    if (!db || !user) return;
+    const TTL = 2 * 60 * 1000;
+    const cached = getTabCache<{ entries: any[]; outputs: any[]; invoices: any[] }>(user.uid, user.role, "muestras:data");
+    if (cached) {
+      setEntries(cached.data.entries);
+      setOutputs(cached.data.outputs);
+      setInvoices(cached.data.invoices);
+      setLoading(false);
+      if (Date.now() - cached.fetchedAt <= TTL) return;
+    } else {
+      setLoading(true);
+    }
 
+    let cancelled = false;
     // MOTOR DE CÁLCULO CRONOLÓGICO LDDEC 1.2
-    // Ejemplo: Si hoy es Abril 2026, queremos registros de Enero y Febrero 2026.
     const now = new Date();
-    
-    // Límite Superior: Inicio del mes antepasado (Si Abril, es 1 de Marzo)
-    // Esto excluye el mes actual (Abril) y el mes anterior (Marzo).
     const upperBoundDate = new Date(now.getFullYear(), now.getMonth() - 1, 1, 0, 0, 0);
-    
-    // Límite Inferior: 2 meses antes del límite superior (Si 1 de Marzo, es 1 de Enero)
     const lowerBoundDate = new Date(now.getFullYear(), now.getMonth() - 3, 1, 0, 0, 0);
-
     const tsUpper = Timestamp.fromDate(upperBoundDate);
     const tsLower = Timestamp.fromDate(lowerBoundDate);
 
-    // SE AGREGA ORDERBY PARA COINCIDIR CON ÍNDICE COMPUESTO EXISTENTE (isSample ASC, date DESC)
-    const qEntries = query(
-      collection(db, "entries"),
-      where("isSample", "==", true),
-      where("date", "<", tsUpper),
-      where("date", ">=", tsLower),
-      orderBy("date", "desc")
-    );
+    fetchTabOnce(user.uid, user.role, "muestras:data", async () => {
+      const qEntries = query(
+        collection(db, "entries"),
+        where("isSample", "==", true),
+        where("date", "<", tsUpper),
+        where("date", ">=", tsLower),
+        orderBy("date", "desc")
+      );
+      const qOutputs = query(
+        collection(db, "outputs"),
+        where("date", ">=", tsLower),
+        orderBy("date", "desc")
+      );
+      const qInvoices = query(
+        collection(db, "facturas"),
+        where("fechaFactura", ">=", tsLower),
+        orderBy("fechaFactura", "desc")
+      );
+      const [entriesSnap, outputsSnap, invoicesSnap] = await Promise.all([
+        getDocs(qEntries),
+        getDocs(qOutputs),
+        getDocs(qInvoices)
+      ]);
+      return {
+        entries: entriesSnap.docs.map(d => ({ id: d.id, ...d.data() })),
+        outputs: outputsSnap.docs.map(d => ({ id: d.id, ...d.data() })),
+        invoices: invoicesSnap.docs.map(d => ({ id: d.id, ...d.data() })),
+      };
+    }).then((res) => {
+      if (cancelled) return;
+      setEntries(res.entries);
+      setOutputs(res.outputs);
+      setInvoices(res.invoices);
+      setTabCache(user.uid, user.role, "muestras:data", res);
+    }).catch((err) => {
+      console.warn("[Muestras] Error al cargar auditoría acotada:", err);
+    }).finally(() => {
+      if (!cancelled) setLoading(false);
+    });
 
-    // Las salidas y facturas se consultan desde el límite inferior para cruce
-    const qOutputs = query(
-      collection(db, "outputs"),
-      where("date", ">=", tsLower),
-      orderBy("date", "desc")
-    );
+    return () => { cancelled = true; };
+  }, [user]);
 
-    const qInvoices = query(
-      collection(db, "facturas"),
-      where("fechaFactura", ">=", tsLower),
-      orderBy("fechaFactura", "desc")
-    );
-
-    const loadMuestrasData = async () => {
-      setLoading(true);
-      try {
-        const [entriesSnap, outputsSnap, invoicesSnap] = await Promise.all([
-          getDocs(qEntries),
-          getDocs(qOutputs),
-          getDocs(qInvoices)
-        ]);
-
-        setEntries(entriesSnap.docs.map(d => ({ id: d.id, ...d.data() })));
-        setOutputs(outputsSnap.docs.map(d => ({ id: d.id, ...d.data() })));
-        setInvoices(invoicesSnap.docs.map(d => ({ id: d.id, ...d.data() })));
-      } catch (err) {
-        console.warn("[Muestras] Error al cargar auditoría acotada:", err);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    loadMuestrasData();
-  }, []);
-
-  const muestrasData = useMemo(() => {
+  // Separar cálculo base del filtro de búsqueda para no recalcular Sets y cruces al teclear
+  const rawMuestrasData = useMemo(() => {
     const dispatchedLotIds = new Set();
     outputs.forEach(out => {
       (out.itemsDispatched || []).forEach((item: any) => {
@@ -204,12 +211,18 @@ export default function MuestrasAntiguasPage() {
       });
     });
 
-    return results.filter(m => 
-      m.loteId.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      m.cliente.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      m.numeroIngreso.toLowerCase().includes(searchTerm.toLowerCase())
+    return results;
+  }, [entries, outputs, invoices]);
+
+  const muestrasData = useMemo(() => {
+    const term = searchTerm.trim().toLowerCase();
+    if (!term) return rawMuestrasData;
+    return rawMuestrasData.filter(m => 
+      m.loteId.toLowerCase().includes(term) ||
+      m.cliente.toLowerCase().includes(term) ||
+      m.numeroIngreso.toLowerCase().includes(term)
     );
-  }, [entries, outputs, invoices, searchTerm]);
+  }, [rawMuestrasData, searchTerm]);
 
   const handleResolveSample = async (entryId: string, loteId: string) => {
     if (isReadOnly) return;
@@ -229,6 +242,8 @@ export default function MuestrasAntiguasPage() {
         updatedAt: serverTimestamp()
       });
 
+      setEntries(prev => prev.map(e => (e.id === entryId ? { ...e, lotes: updatedLotes } : e)));
+      invalidateTabCachePrefix(user?.uid, user?.role, "muestras:");
       toast({ title: "Muestra Archivada", description: `El lote ${loteId} ha sido marcado como resuelto.` });
     } catch (error) {
       toast({ variant: "destructive", title: "Error" });

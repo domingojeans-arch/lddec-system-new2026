@@ -73,6 +73,7 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/hooks/use-auth";
+import { getTabCache, setTabCache, fetchTabOnce } from "@/lib/tab-session-cache";
 import { format, parseISO, isValid } from "date-fns";
 import { es } from "date-fns/locale";
 import { calculateClientAccountingMetrics } from "@/lib/accounting-motor";
@@ -206,30 +207,45 @@ export default function HistorialPage() {
   const [savingEditPayment, setSavingEditPayment] = useState(false);
 
   useEffect(() => {
-    if (!db) return;
-    const loadClients = async () => {
+    if (!db || !authUser) return;
+    const cached = getTabCache<any[]>(authUser.uid, authUser.role, "historial:clients");
+    if (cached) {
+      setClients(cached.data);
+      if (Date.now() - cached.fetchedAt <= 2 * 60 * 1000) return;
+    }
+    let cancelled = false;
+    fetchTabOnce(authUser.uid, authUser.role, "historial:clients", async () => {
       const snap = await getDocs(collection(db, "clients"));
-      
       const mapped = snap.docs.map(d => {
         const data = d.data();
         const rawName = (data.name || data.nombre || "").trim().toUpperCase();
         return { id: d.id, ...data, displayName: rawName };
       });
-      
-      const sorted = mapped.sort((a, b) => 
+      return mapped.sort((a, b) => 
         a.displayName.localeCompare(b.displayName, 'es', { sensitivity: 'base' })
       );
+    }).then((sorted) => {
+      if (cancelled) return;
       setClients(sorted);
-    };
-    loadClients();
-  }, []);
+      setTabCache(authUser.uid, authUser.role, "historial:clients", sorted);
+    }).catch((err) => console.warn("Error cargando clientes historial:", err));
+    return () => { cancelled = true; };
+  }, [authUser]);
+
+  const clientNameMap = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const cl of clients) {
+      map.set(cl.id, cl.displayName);
+    }
+    return map;
+  }, [clients]);
 
   const getClientName = (clientId: string) => {
-    const c = clients.find(cl => cl.id === clientId);
-    return c ? c.displayName : "CLIENTE DESCONOCIDO";
+    return clientNameMap.get(clientId) || "CLIENTE DESCONOCIDO";
   };
 
   const handleGenerateAudit = async () => {
+    if (loading) return;
     if (!selectedClientId) {
       toast({ variant: "destructive", title: "Atención", description: "Seleccione un cliente para auditar o elija Todos." });
       return;

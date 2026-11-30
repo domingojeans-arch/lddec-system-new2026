@@ -43,6 +43,16 @@ import { es } from "date-fns/locale";
 import { Badge } from "@/components/ui/badge";
 import { useRouter } from "next/navigation";
 import { toDate } from "@/lib/toDate";
+import {
+  MANUAL_WORKS_TTL_MS,
+  PROD_ENTRIES_TTL_MS,
+  getCachedManualWorks,
+  setCachedManualWorks,
+  invalidateManualWorksCache,
+  getCachedProdEntries,
+  setCachedProdEntries,
+  fetchProduccionOnce,
+} from "@/lib/produccion-session-cache";
 
 /**
  * MOTOR DE RESOLUCIÓN DE IDENTIDAD VISIBLE (LOTE)
@@ -68,23 +78,20 @@ function getVisibleLotName(lote: any): string {
   return "S/L";
 }
 
-/**
- * CACHÉ EN MEMORIA PARA INGRESOS (Evita 300 lecturas en la nube en cada navegación)
- */
-let cachedEntriesDocs: any[] | null = null;
-let lastEntriesFetchKey = "";
-
 export default function ProduccionPage() {
-  const [activeTab, setActiveTab] = useState("pendiente");
-  const [selectedDate, setSelectedDate] = useState(new Date());
-  const [busquedaGlobal, setBusquedaGlobal] = useState(false);
-  const [entries, setEntries] = useState<any[]>([]);
-  const [manualWorks, setManualWorks] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
-  
   const { user } = useAuth();
   const router = useRouter();
   const isReadOnly = user?.role === "socio";
+
+  const [activeTab, setActiveTab] = useState("pendiente");
+  const [selectedDate, setSelectedDate] = useState(() => new Date());
+  const [busquedaGlobal, setBusquedaGlobal] = useState(false);
+
+  const initialPeriodKey = `${selectedDate.getFullYear()}-${String(selectedDate.getMonth() + 1).padStart(2, "0")}`;
+  const _initManual = getCachedManualWorks(user?.uid, user?.role, initialPeriodKey);
+  const [entries, setEntries] = useState<any[]>([]);
+  const [manualWorks, setManualWorks] = useState<any[]>(() => _initManual?.items ?? []);
+  const [loading, setLoading] = useState(!_initManual);
 
   // ESTADOS DE BÚSQUEDA DEBOUNCED
   const [searchTerm, setSearchTerm] = useState("");
@@ -111,154 +118,181 @@ export default function ProduccionPage() {
    * MOTOR DE CARGA OPTIMIZADO EN PARALELO
    * Descarga manualidades del mes y entradas relacionadas para cruce de lotes en una sola ráfaga.
    */
-  const loadData = useCallback(async (silent = false) => {
-    if (!db) return;
-    if (!silent) setLoading(true);
-    try {
-      const targetMonthNum = selectedDate.getMonth() + 1;
-      const targetMonthStr = String(targetMonthNum).padStart(2, "0");
-      const targetYearStr = String(selectedDate.getFullYear());
+  const loadData = useCallback(async (silent = false, force = false) => {
+    if (!db || !user) return;
+    const targetMonthNum = selectedDate.getMonth() + 1;
+    const targetMonthStr = String(targetMonthNum).padStart(2, "0");
+    const targetYearStr = String(selectedDate.getFullYear());
+    const periodKey = busquedaGlobal ? "GLOBAL" : `${targetYearStr}-${targetMonthStr}`;
 
+    // Rango para Entradas (Ventana de 3 meses para cruce de lotes)
+    const threeMonthsAgo = new Date(selectedDate);
+    threeMonthsAgo.setMonth(threeMonthsAgo.getMonth() - 2);
+    const startEntries = Timestamp.fromDate(startOfMonth(threeMonthsAgo));
+    const end = Timestamp.fromDate(endOfMonth(selectedDate));
+    const entriesCacheKey = `${startEntries.seconds}-${end.seconds}`;
+
+    const cachedManual = !force ? getCachedManualWorks(user.uid, user.role, periodKey) : null;
+    const cachedEntries = !force ? getCachedProdEntries(user.uid, user.role, entriesCacheKey) : null;
+
+    if (cachedEntries) {
+      setEntries(cachedEntries.items);
+    }
+    if (cachedManual) {
+      setManualWorks(cachedManual.items);
+      setLoading(false);
+      const manualFresh = Date.now() - cachedManual.fetchedAt <= MANUAL_WORKS_TTL_MS;
+      const entriesFresh = !!cachedEntries && Date.now() - cachedEntries.fetchedAt <= PROD_ENTRIES_TTL_MS;
+      if (manualFresh && entriesFresh) {
+        return;
+      }
+    } else if (!silent) {
+      setLoading(true);
+    }
+
+    try {
       // Rango de fechas de trabajo YYYY-MM-DD para el mes seleccionado
       const lastDayOfMonth = new Date(selectedDate.getFullYear(), targetMonthNum, 0).getDate();
       const startStr = `${targetYearStr}-${targetMonthStr}-01`;
       const endStr = `${targetYearStr}-${targetMonthStr}-${String(lastDayOfMonth).padStart(2, "0")}`;
 
-      // Rango para Entradas (Ventana de 3 meses para cruce de lotes)
-      const threeMonthsAgo = new Date(selectedDate);
-      threeMonthsAgo.setMonth(threeMonthsAgo.getMonth() - 2);
-      const startEntries = Timestamp.fromDate(startOfMonth(threeMonthsAgo));
-      const end = Timestamp.fromDate(endOfMonth(selectedDate));
-      
-      const cacheKey = `${startEntries.seconds}-${end.seconds}`;
-      let entriesPromise: Promise<any>;
-      if (cachedEntriesDocs && lastEntriesFetchKey === cacheKey) {
-        // CERO COSTO EN LA NUBE: Reutilizar ingresos en memoria sin volver a consultar Firestore
-        entriesPromise = Promise.resolve(null);
-      } else {
-        const qEntries = query(
-          collection(db, "entries"), 
-          where("date", ">=", startEntries),
-          where("date", "<=", end),
-          orderBy("date", "desc"),
-          limit(300)
-        );
-        entriesPromise = getDocs(qEntries).catch(() => ({ docs: [] }));
-      }
+      const entriesFresh = !force && !!cachedEntries && Date.now() - cachedEntries.fetchedAt <= PROD_ENTRIES_TTL_MS;
+      const entriesPromise = entriesFresh
+        ? Promise.resolve(cachedEntries!.items)
+        : fetchProduccionOnce(user.uid, user.role, `entries:${entriesCacheKey}`, async () => {
+            const qEntries = query(
+              collection(db, "entries"), 
+              where("date", ">=", startEntries),
+              where("date", "<=", end),
+              orderBy("date", "desc"),
+              limit(300)
+            );
+            const snap = await getDocs(qEntries).catch(() => ({ docs: [] }));
+            return (snap as any).docs?.map((d: any) => ({ id: d.id, ...d.data() })) || [];
+          });
 
-      // Preparar promesas de manualidades
-      let manualPromise: Promise<any>;
-      if (busquedaGlobal) {
-        manualPromise = getDocs(query(collection(db, "manualidades"), limit(1000)));
-      } else {
-        manualPromise = Promise.all([
-          getDocs(query(collection(db, "manualidades"), where("fecha", ">=", startStr), where("fecha", "<=", endStr))).catch(() => ({ docs: [] })),
-          getDocs(query(collection(db, "manualidades"), where("fechaStr", ">=", startStr), where("fechaStr", "<=", endStr))).catch(() => ({ docs: [] })),
-          getDocs(query(collection(db, "manualidades"), where("estado", "==", "pendiente"))).catch(() => ({ docs: [] }))
-        ]);
-      }
+      const manualPromise = fetchProduccionOnce(user.uid, user.role, `manual:${periodKey}`, async () => {
+        let allManualList: any[] = [];
+        if (busquedaGlobal) {
+          const snap = await getDocs(query(collection(db, "manualidades"), limit(1000)));
+          allManualList = snap.docs.map((d: any) => ({ id: d.id, ...d.data() }));
+        } else {
+          const manualResults = await Promise.all([
+            getDocs(query(collection(db, "manualidades"), where("fecha", ">=", startStr), where("fecha", "<=", endStr))).catch(() => ({ docs: [] })),
+            getDocs(query(collection(db, "manualidades"), where("fechaStr", ">=", startStr), where("fechaStr", "<=", endStr))).catch(() => ({ docs: [] })),
+            getDocs(query(collection(db, "manualidades"), where("estado", "==", "pendiente"))).catch(() => ({ docs: [] }))
+          ]);
+          const docsMap = new Map<string, any>();
+          manualResults.forEach(snap => {
+            if (snap && snap.docs) {
+              snap.docs.forEach((docSnap: any) => {
+                docsMap.set(docSnap.id, { id: docSnap.id, ...docSnap.data() });
+              });
+            }
+          });
 
-      // DISPARO SIMULTÁNEO: Solo lee entradas si no estaban en caché
-      const [manualResults, entriesSnap] = await Promise.all([
-        manualPromise,
-        entriesPromise
-      ]);
-
-      if (entriesSnap) {
-        cachedEntriesDocs = (entriesSnap as any).docs?.map((d: any) => ({ id: d.id, ...d.data() })) || [];
-        lastEntriesFetchKey = cacheKey;
-      }
-
-      let allManualList: any[] = [];
-      if (busquedaGlobal) {
-        allManualList = (manualResults as any).docs.map((d: any) => ({ id: d.id, ...d.data() }));
-      } else {
-        const docsMap = new Map<string, any>();
-        (manualResults as any[]).forEach(snap => {
-          if (snap && snap.docs) {
-            snap.docs.forEach((docSnap: any) => {
-              docsMap.set(docSnap.id, { id: docSnap.id, ...docSnap.data() });
-            });
+          // Fallback preventivo SOLO si no trajo absolutamente nada por falta de índice
+          if (docsMap.size === 0) {
+            const fallbackSnap = await getDocs(query(collection(db, "manualidades"), limit(1000))).catch(() => ({ docs: [] }));
+            if (fallbackSnap && (fallbackSnap as any).docs) {
+              (fallbackSnap as any).docs.forEach((docSnap: any) => {
+                docsMap.set(docSnap.id, { id: docSnap.id, ...docSnap.data() });
+              });
+            }
           }
-        });
 
-        // Fallback preventivo SOLO si no trajo absolutamente nada por falta de índice
-        if (docsMap.size === 0) {
-          const fallbackSnap = await getDocs(query(collection(db, "manualidades"), limit(1000))).catch(() => ({ docs: [] }));
-          if (fallbackSnap && (fallbackSnap as any).docs) {
-            (fallbackSnap as any).docs.forEach((docSnap: any) => {
-              docsMap.set(docSnap.id, { id: docSnap.id, ...docSnap.data() });
-            });
-          }
+          allManualList = Array.from(docsMap.values());
         }
 
-        allManualList = Array.from(docsMap.values());
+        // Filtrar y ordenar en memoria estrictamente por la fecha de origen real
+        return allManualList
+          .filter((work: any) => {
+            if (busquedaGlobal) return true;
+            
+            const fechaVal = work.fecha || work.fechaStr || "";
+            
+            // 1. Formato YYYY-MM-DD
+            if (typeof fechaVal === "string" && /^\d{4}-\d{2}-\d{2}$/.test(fechaVal)) {
+              const [year, month] = fechaVal.split("-");
+              return month === targetMonthStr && year === targetYearStr;
+            }
+
+            // 2. Formato DD/MM/YYYY
+            if (typeof fechaVal === "string" && /^\d{2}\/\d{2}\/\d{4}$/.test(fechaVal)) {
+              const [day, month, year] = fechaVal.split("/");
+              return month === targetMonthStr && year === targetYearStr;
+            }
+
+            // 3. Objeto Date o Timestamp en campo de fecha real
+            const d = toDate(work.fecha || work.fechaStr || work.workDate);
+            if (d) {
+              const m = String(d.getMonth() + 1).padStart(2, "0");
+              const y = String(d.getFullYear());
+              return m === targetMonthStr && y === targetYearStr;
+            }
+
+            // 4. Último recurso (si el registro no tuviera ningún campo de fecha real)
+            const createdDate = toDate(work.createdAt);
+            if (createdDate) {
+              const m = String(createdDate.getMonth() + 1).padStart(2, "0");
+              const y = String(createdDate.getFullYear());
+              return m === targetMonthStr && y === targetYearStr;
+            }
+
+            return false;
+          })
+          .sort((a: any, b: any) => {
+            const timeA = toDate(a.fecha || a.fechaStr || a.workDate || a.createdAt)?.getTime() || 0;
+            const timeB = toDate(b.fecha || b.fechaStr || b.workDate || b.createdAt)?.getTime() || 0;
+            return timeB - timeA;
+          });
+      });
+
+      const [manualList, entriesList] = await Promise.all([manualPromise, entriesPromise]);
+
+      if (!entriesFresh) {
+        setCachedProdEntries(user.uid, user.role, entriesCacheKey, entriesList);
       }
-
-      // Filtrar y ordenar en memoria estrictamente por la fecha de origen real
-      const manualList = allManualList
-        .filter((work: any) => {
-          if (busquedaGlobal) return true;
-          
-          const fechaVal = work.fecha || work.fechaStr || "";
-          
-          // 1. Formato YYYY-MM-DD
-          if (typeof fechaVal === "string" && /^\d{4}-\d{2}-\d{2}$/.test(fechaVal)) {
-            const [year, month] = fechaVal.split("-");
-            return month === targetMonthStr && year === targetYearStr;
-          }
-
-          // 2. Formato DD/MM/YYYY
-          if (typeof fechaVal === "string" && /^\d{2}\/\d{2}\/\d{4}$/.test(fechaVal)) {
-            const [day, month, year] = fechaVal.split("/");
-            return month === targetMonthStr && year === targetYearStr;
-          }
-
-          // 3. Objeto Date o Timestamp en campo de fecha real
-          const d = toDate(work.fecha || work.fechaStr || work.workDate);
-          if (d) {
-            const m = String(d.getMonth() + 1).padStart(2, "0");
-            const y = String(d.getFullYear());
-            return m === targetMonthStr && y === targetYearStr;
-          }
-
-          // 4. Último recurso (si el registro no tuviera ningún campo de fecha real)
-          const createdDate = toDate(work.createdAt);
-          if (createdDate) {
-            const m = String(createdDate.getMonth() + 1).padStart(2, "0");
-            const y = String(createdDate.getFullYear());
-            return m === targetMonthStr && y === targetYearStr;
-          }
-
-          return false;
-        })
-        .sort((a: any, b: any) => {
-          const timeA = toDate(a.fecha || a.fechaStr || a.workDate || a.createdAt)?.getTime() || 0;
-          const timeB = toDate(b.fecha || b.fechaStr || b.workDate || b.createdAt)?.getTime() || 0;
-          return timeB - timeA;
-        });
-
+      setCachedManualWorks(user.uid, user.role, periodKey, manualList);
       setManualWorks(manualList);
-      setEntries(cachedEntriesDocs || []);
+      setEntries(entriesList);
     } catch (error) {
       console.warn("Error en carga de producción:", error);
     } finally {
       setLoading(false);
     }
-  }, [selectedDate, busquedaGlobal]);
+  }, [selectedDate, busquedaGlobal, user]);
 
   useEffect(() => {
     loadData();
   }, [loadData]);
 
-  const handleSort = (key: string) => {
-    if (manualSortKey === key) {
-      setManualSortDir(manualSortDir === "asc" ? "desc" : "asc");
-    } else {
-      setManualSortKey(key);
+  // Revalidar en segundo plano al recuperar foco si expiró el TTL (mantiene estados actualizados entre dispositivos)
+  useEffect(() => {
+    if (!user) return;
+    const onFocus = () => {
+      const periodKey = busquedaGlobal
+        ? "GLOBAL"
+        : `${selectedDate.getFullYear()}-${String(selectedDate.getMonth() + 1).padStart(2, "0")}`;
+      const cached = getCachedManualWorks(user.uid, user.role, periodKey);
+      if (!cached || Date.now() - cached.fetchedAt > MANUAL_WORKS_TTL_MS) {
+        loadData(true, false);
+      }
+    };
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [user, busquedaGlobal, selectedDate, loadData]);
+
+  const handleSort = useCallback((key: string) => {
+    setManualSortKey(prevKey => {
+      if (prevKey === key) {
+        setManualSortDir(d => (d === "asc" ? "desc" : "asc"));
+        return prevKey;
+      }
       setManualSortDir("asc");
-    }
-  };
+      return key;
+    });
+  }, []);
 
   // ÍNDICE EN MEMORIA O(1) PARA CANTIDAD ORIGINAL DE LOTES (Evita 5 millones de ciclos por segundo)
   const lotMasterQtyMap = useMemo(() => {
@@ -398,8 +432,8 @@ export default function ProduccionPage() {
       totalFinal = price * (work?.cantidad || 0);
     }
 
-    // 2. ACTUALIZACIÓN OPTIMISTA INSTANTÁNEA (En memoria)
-    setManualWorks(prev => prev.map(m => {
+    // 2. ACTUALIZACIÓN OPTIMISTA INSTANTÁNEA (En memoria + sincronización de caché)
+    const nextManualWorks = manualWorks.map(m => {
       if (m.id === workId) {
         return {
           ...m,
@@ -413,7 +447,12 @@ export default function ProduccionPage() {
         };
       }
       return m;
-    }));
+    });
+    const currentPeriodKey = busquedaGlobal
+      ? "GLOBAL"
+      : `${selectedDate.getFullYear()}-${String(selectedDate.getMonth() + 1).padStart(2, "0")}`;
+    setManualWorks(nextManualWorks);
+    setCachedManualWorks(user?.uid, user?.role, currentPeriodKey, nextManualWorks);
 
     // Notificación inmediata al usuario
     const toastTitle = status === 'aprobado_final' 
@@ -464,6 +503,7 @@ export default function ProduccionPage() {
           console.error("Error asincrónico al sincronizar en Firestore:", error);
           // Rollback local por fallo de red o permisos
           setManualWorks(previousManualWorks);
+          invalidateManualWorksCache(user?.uid, user?.role);
           toast({ 
             variant: "destructive", 
             title: "Error al actualizar en Firestore", 
@@ -475,6 +515,7 @@ export default function ProduccionPage() {
       console.error("Error sincrónico al preparar actualización:", error);
       // Rollback local por cualquier error inesperado
       setManualWorks(previousManualWorks);
+      invalidateManualWorksCache(user?.uid, user?.role);
       toast({ 
         variant: "destructive", 
         title: "Error de ejecución", 
@@ -483,8 +524,23 @@ export default function ProduccionPage() {
     }
   };
 
-  const handleUpdateManualWork = async (workId: string, data: any) => {
+  const handleUpdateManualWork = useCallback(async (workId: string, data: any) => {
     if (isReadOnly) return;
+    // Evitar escritura innecesaria en Firestore si ningún campo cambió respecto al registro actual
+    const existing = manualWorks.find(w => w.id === workId);
+    if (existing) {
+      const hasChanges = Object.keys(data).some((k) => {
+        const nextVal = data[k];
+        const prevVal = existing[k];
+        if (typeof nextVal === "number" || typeof prevVal === "number") {
+          return Number(nextVal ?? 0) !== Number(prevVal ?? 0);
+        }
+        return String(nextVal ?? "") !== String(prevVal ?? "");
+      });
+      if (!hasChanges) {
+        return;
+      }
+    }
     try {
       const workRef = doc(db, "manualidades", workId);
       await updateDoc(workRef, {
@@ -492,24 +548,26 @@ export default function ProduccionPage() {
         updatedAt: serverTimestamp(),
         lastEditedBy: user?.displayName || "Sistema"
       });
+      invalidateManualWorksCache(user?.uid, user?.role);
       toast({ title: "Registro Actualizado" });
-      loadData();
+      loadData(true, true);
     } catch (e) {
       toast({ variant: "destructive", title: "Error al actualizar" });
     }
-  };
+  }, [isReadOnly, manualWorks, user, toast, loadData]);
 
-  const handleDeleteManualWork = async (workId: string) => {
+  const handleDeleteManualWork = useCallback(async (workId: string) => {
     if (isReadOnly) return;
     if (!window.confirm("¿Está seguro de eliminar este registro de lote de forma permanente?")) return;
     try {
       await deleteDoc(doc(db, "manualidades", workId));
+      invalidateManualWorksCache(user?.uid, user?.role);
       toast({ title: "Registro eliminado" });
-      loadData();
+      loadData(true, true);
     } catch (e) {
       toast({ variant: "destructive", title: "Error al eliminar" });
     }
-  };
+  }, [isReadOnly, user, toast, loadData]);
 
   const [syncingTariffs, setSyncingTariffs] = useState(false);
 
@@ -576,11 +634,12 @@ export default function ProduccionPage() {
 
       if (updatedCount > 0) {
         await batch.commit();
+        invalidateManualWorksCache(user?.uid, user?.role);
         toast({
           title: "Sincronización Completada",
           description: `Se actualizaron ${updatedCount} lotes con sus tarifas. (${skippedCount} sin tarifa encontrada)`
         });
-        loadData();
+        loadData(true, true);
       } else {
         toast({
           title: "Sin cambios",
@@ -652,7 +711,7 @@ export default function ProduccionPage() {
           </Button>
           <div className="w-px h-8 bg-border mx-2" />
           <Button 
-            onClick={() => loadData()} 
+            onClick={() => loadData(false, true)} 
             disabled={loading}
             className="h-10 px-4 bg-muted hover:bg-muted/80 text-foreground font-black text-[10px] uppercase tracking-widest gap-2 rounded-xl border border-border"
           >

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useCallback } from "react";
 import { 
   Store, 
   Receipt, 
@@ -40,7 +40,6 @@ import { useToast } from "@/hooks/use-toast";
 import { db } from "@/lib/firebase";
 import { 
   collection, 
-  onSnapshot, 
   query, 
   orderBy, 
   deleteDoc, 
@@ -51,6 +50,7 @@ import {
   updateDoc,
   serverTimestamp
 } from "firebase/firestore";
+import { getTabCache, setTabCache, invalidateTabCachePrefix, fetchTabOnce } from "@/lib/tab-session-cache";
 import { 
   Supplier, 
   PurchaseInvoice, 
@@ -123,59 +123,93 @@ export default function ProveedoresPage() {
   const [customStartDate, setCustomStartDate] = useState(format(startOfWeek(new Date(), { weekStartsOn: 1 }), "yyyy-MM-dd"));
   const [customEndDate, setCustomEndDate] = useState(format(endOfWeek(new Date(), { weekStartsOn: 1 }), "yyyy-MM-dd"));
 
-  // 1. Suscripción a Proveedores
-  useEffect(() => {
-    if (!db) return;
-    const q = query(collection(db, "suppliers"), orderBy("nombre", "asc"));
-    const unsub = onSnapshot(q, (snap) => {
-      const list = snap.docs.map((d) => ({ id: d.id, ...d.data() } as Supplier));
-      setSuppliers(list);
-    }, (err) => console.warn("Error cargando proveedores:", err));
-    return () => unsub();
-  }, []);
+  // Carga unificada con caché en memoria aislada por usuario/rol (TTL 60 s, sin 3 onSnapshot permanentes)
+  const PROVEEDORES_TTL = 60 * 1000;
 
-  // 2. Suscripción a Facturas de Compra
-  useEffect(() => {
-    if (!db) return;
-    const q = query(collection(db, "purchase_invoices"), orderBy("fechaEmision", "desc"));
-    const unsub = onSnapshot(q, (snap) => {
-      const list = snap.docs.map((d) => {
-        const data = d.data();
-        return {
-          id: d.id,
-          ...data,
-          montoTotal: Number(data.montoTotal || 0),
-          totalAbonado: Number(data.totalAbonado || 0),
-          saldoPendiente: Number(data.saldoPendiente !== undefined ? data.saldoPendiente : (data.montoTotal - (data.totalAbonado || 0))),
-        } as PurchaseInvoice;
-      });
-      setInvoices(list);
-      setLoading(false);
-    }, (err) => {
-      console.warn("Error cargando facturas de compra:", err);
-      setLoading(false);
-    });
-    return () => unsub();
-  }, []);
+  const loadProveedoresData = useCallback(async (force: boolean = false) => {
+    if (!db || !user) return;
+    if (!force) {
+      const cached = getTabCache<{ suppliers: Supplier[]; invoices: PurchaseInvoice[]; allPayments: any[] }>(
+        user.uid,
+        user.role,
+        "proveedores:all"
+      );
+      if (cached) {
+        setSuppliers(cached.data.suppliers);
+        setInvoices(cached.data.invoices);
+        setAllPayments(cached.data.allPayments);
+        setLoading(false);
+        if (Date.now() - cached.fetchedAt <= PROVEEDORES_TTL) {
+          return;
+        }
+      }
+    }
 
-  // 3. Suscripción a Pagos de Proveedores
-  useEffect(() => {
-    if (!db) return;
-    const q = query(collection(db, "supplier_payments"), orderBy("fechaPago", "desc"));
-    const unsub = onSnapshot(q, (snap) => {
-      const list = snap.docs.map((d) => {
-        const data = d.data() as any;
-        return {
-          _docId: d.id,
-          ...data,
-          id: d.id,
-          paymentCode: data.id || d.id,
-        };
+    try {
+      const result = await fetchTabOnce(user.uid, user.role, "proveedores:all", async () => {
+        const [supSnap, invSnap, paySnap] = await Promise.all([
+          getDocs(query(collection(db, "suppliers"), orderBy("nombre", "asc"))),
+          getDocs(query(collection(db, "purchase_invoices"), orderBy("fechaEmision", "desc"))),
+          getDocs(query(collection(db, "supplier_payments"), orderBy("fechaPago", "desc"))),
+        ]);
+
+        const supList = supSnap.docs.map((d) => ({ id: d.id, ...d.data() } as Supplier));
+        const invList = invSnap.docs.map((d) => {
+          const data = d.data();
+          return {
+            id: d.id,
+            ...data,
+            montoTotal: Number(data.montoTotal || 0),
+            totalAbonado: Number(data.totalAbonado || 0),
+            saldoPendiente: Number(data.saldoPendiente !== undefined ? data.saldoPendiente : (data.montoTotal - (data.totalAbonado || 0))),
+          } as PurchaseInvoice;
+        });
+        const payList = paySnap.docs.map((d) => {
+          const data = d.data() as any;
+          return {
+            _docId: d.id,
+            ...data,
+            id: d.id,
+            paymentCode: data.id || d.id,
+          };
+        });
+
+        return { suppliers: supList, invoices: invList, allPayments: payList };
       });
-      setAllPayments(list);
-    }, (err) => console.warn("Error cargando pagos:", err));
-    return () => unsub();
-  }, []);
+
+      setSuppliers(result.suppliers);
+      setInvoices(result.invoices);
+      setAllPayments(result.allPayments);
+      setTabCache(user.uid, user.role, "proveedores:all", result);
+    } catch (err) {
+      console.warn("Error cargando datos de proveedores:", err);
+    } finally {
+      setLoading(false);
+    }
+  }, [user]);
+
+  const refreshProveedoresData = useCallback(() => {
+    invalidateTabCachePrefix(user?.uid, user?.role, "proveedores:");
+    loadProveedoresData(true);
+  }, [user?.uid, user?.role, loadProveedoresData]);
+
+  useEffect(() => {
+    if (!user) return;
+    loadProveedoresData(false);
+  }, [user, loadProveedoresData]);
+
+  // Revalidar en segundo plano al recuperar foco si expiró el TTL (refleja cambios de otros dispositivos)
+  useEffect(() => {
+    if (!user) return;
+    const onFocus = () => {
+      const cached = getTabCache(user.uid, user.role, "proveedores:all");
+      if (!cached || Date.now() - cached.fetchedAt > PROVEEDORES_TTL) {
+        loadProveedoresData(false);
+      }
+    };
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [user, loadProveedoresData]);
 
   // Rango de fechas activo según el filtro semanal seleccionado
   const activeDateRange = useMemo(() => {
@@ -303,14 +337,19 @@ export default function ProveedoresPage() {
     }).sort((a, b) => b.total - a.total);
   }, [weeklyInvoices, totalWeeklyPurchases]);
 
+  const overdueIdSet = useMemo(() => new Set(overdueInvoices.map((ov) => ov.id)), [overdueInvoices]);
+
   // Facturas filtradas para la pestaña de Facturas
   const filteredInvoices = useMemo(() => {
+    const term = searchTerm.trim().toLowerCase();
     return invoices.filter((inv) => {
-      const matchesSearch = 
-        (inv.numeroFactura || "").toLowerCase().includes(searchTerm.toLowerCase()) ||
-        (inv.proveedorNombre || "").toLowerCase().includes(searchTerm.toLowerCase()) ||
-        (inv.descripcion || "").toLowerCase().includes(searchTerm.toLowerCase());
-      if (!matchesSearch) return false;
+      if (term) {
+        const matchesSearch =
+          (inv.numeroFactura || "").toLowerCase().includes(term) ||
+          (inv.proveedorNombre || "").toLowerCase().includes(term) ||
+          (inv.descripcion || "").toLowerCase().includes(term);
+        if (!matchesSearch) return false;
+      }
 
       if (filterCategory !== "TODAS" && inv.categoria !== filterCategory) return false;
 
@@ -321,8 +360,7 @@ export default function ProveedoresPage() {
 
       if (filterStatus !== "TODOS") {
         if (filterStatus === "VENCIDAS") {
-          const isOverdue = overdueInvoices.some((ov) => ov.id === inv.id);
-          if (!isOverdue) return false;
+          if (!overdueIdSet.has(inv.id)) return false;
         } else if (inv.estado !== filterStatus) {
           return false;
         }
@@ -330,12 +368,13 @@ export default function ProveedoresPage() {
 
       return true;
     });
-  }, [invoices, searchTerm, filterCategory, filterStatus, filterCondition, overdueInvoices]);
+  }, [invoices, searchTerm, filterCategory, filterStatus, filterCondition, overdueIdSet]);
 
   // Proveedores filtrados
   const filteredSuppliers = useMemo(() => {
+    const term = supplierSearchTerm.trim().toLowerCase();
+    if (!term) return suppliers;
     return suppliers.filter((sup) => {
-      const term = supplierSearchTerm.toLowerCase();
       return (
         (sup.nombre || "").toLowerCase().includes(term) ||
         (sup.ruc || "").toLowerCase().includes(term) ||
@@ -497,6 +536,7 @@ export default function ProveedoresPage() {
         });
       }
 
+      refreshProveedoresData();
       toast({
         title: "Pago eliminado con éxito ✅",
         description: `Se eliminó el abono de $${monto.toFixed(2)} y se actualizó el saldo pendiente de la factura.`,
@@ -525,6 +565,7 @@ export default function ProveedoresPage() {
         }
 
         await deleteDoc(doc(db, "purchase_invoices", inv.id));
+        refreshProveedoresData();
         toast({
           title: "Factura eliminada",
           description: `Se eliminó la factura ${inv.numeroFactura}.`,
@@ -551,6 +592,7 @@ export default function ProveedoresPage() {
           await deleteDoc(doc(db, "purchase_invoices", inv.id));
         }
         await deleteDoc(doc(db, "suppliers", sup.id));
+        refreshProveedoresData();
         toast({
           title: "Proveedor y facturas eliminados ✅",
           description: `Se eliminó a ${sup.nombre} y sus facturas asociadas.`,
@@ -566,6 +608,7 @@ export default function ProveedoresPage() {
     if (confirm(`¿Deseas eliminar definitivamente el proveedor "${sup.nombre}"?`)) {
       try {
         await deleteDoc(doc(db, "suppliers", sup.id));
+        refreshProveedoresData();
         toast({
           title: "Proveedor eliminado ✅",
           description: `Se eliminó a ${sup.nombre} del sistema.`,
@@ -1422,6 +1465,7 @@ export default function ProveedoresPage() {
       <InvoiceFormDialog
         isOpen={isInvoiceModalOpen}
         onClose={() => setIsInvoiceModalOpen(false)}
+        onSaved={refreshProveedoresData}
         suppliers={suppliers}
         invoiceToEdit={invoiceToEdit}
         onOpenNewSupplierModal={() => {
@@ -1434,6 +1478,7 @@ export default function ProveedoresPage() {
       <SupplierFormDialog
         isOpen={isSupplierModalOpen}
         onClose={() => setIsSupplierModalOpen(false)}
+        onSaved={refreshProveedoresData}
         supplierToEdit={supplierToEdit}
         onDeleteSupplier={handleDeleteSupplier}
       />
@@ -1442,6 +1487,7 @@ export default function ProveedoresPage() {
       <PaymentDialog
         isOpen={isPaymentModalOpen}
         onClose={() => setIsPaymentModalOpen(false)}
+        onSaved={refreshProveedoresData}
         invoice={selectedInvoiceForPayment}
       />
 
