@@ -331,7 +331,8 @@ export function PagoCascadaModal({
       const affectedRows = cascadeDistribution.rows.filter(r => r.montoAplicado > 0.009);
 
       for (const row of affectedRows) {
-        const paymentId = Math.random().toString(36).substr(2, 9);
+        const globalPaymentRef = doc(collection(db, "payments"));
+        const paymentId = globalPaymentRef.id;
         const montoAplicado = Number(row.montoAplicado.toFixed(2));
 
         const paymentItem: any = {
@@ -354,7 +355,6 @@ export function PagoCascadaModal({
           paymentItem.nombreGirador = nombreGirador.trim();
         }
 
-        const globalPaymentRef = doc(collection(db, "payments"));
         const globalPaymentData: any = {
           ...paymentItem,
           clienteId: row.clientId,

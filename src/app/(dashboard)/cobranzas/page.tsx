@@ -182,26 +182,24 @@ export default function CobranzasPage() {
     const unsubsPayments = targetIds.flatMap((cid) => {
       const q1 = query(collection(db, "payments"), where("clienteId", "==", cid));
       const q2 = query(collection(db, "payments"), where("clientId", "==", cid));
-      const u1 = onSnapshot(q1, (snap) => {
-        snap.docChanges().forEach(change => {
+      const applyPaymentSnap = (snap: any) => {
+        snap.docChanges().forEach((change: any) => {
           if (change.type === "removed") {
             paymentsMap.delete(change.doc.id);
           } else {
-            paymentsMap.set(change.doc.id, { id: change.doc.id, ...change.doc.data() });
+            const dData = change.doc.data();
+            paymentsMap.set(change.doc.id, {
+              ...dData,
+              _docId: change.doc.id,
+              _innerId: dData.id || change.doc.id,
+              id: change.doc.id
+            });
           }
         });
         setDirectPayments(Array.from(paymentsMap.values()));
-      });
-      const u2 = onSnapshot(q2, (snap) => {
-        snap.docChanges().forEach(change => {
-          if (change.type === "removed") {
-            paymentsMap.delete(change.doc.id);
-          } else {
-            paymentsMap.set(change.doc.id, { id: change.doc.id, ...change.doc.data() });
-          }
-        });
-        setDirectPayments(Array.from(paymentsMap.values()));
-      });
+      };
+      const u1 = onSnapshot(q1, applyPaymentSnap);
+      const u2 = onSnapshot(q2, applyPaymentSnap);
       return [u1, u2];
     });
 
@@ -405,7 +403,9 @@ export default function CobranzasPage() {
       );
       if (isNC && !p.anulado) {
         result.push({
-          id: p.id,
+          id: p._docId || p.id,
+          docId: p._docId || p.id,
+          innerId: p._innerId || p.id,
           isDirectPayment: true,
           sourceType: "payments",
           numero: p.numeroDocumento || p.numeroFactura || "NOTA DE CRÉDITO DIRECTA",
@@ -433,10 +433,12 @@ export default function CobranzasPage() {
           (p.numeroDocumento || "").toUpperCase().startsWith("NC")
         );
         if (isNC && !p.anulado) {
-          const already = result.some(r => r.id === p.id);
+          const already = result.some(r => r.id === p.id || r.docId === p.id || r.innerId === p.id);
           if (!already) {
             result.push({
               id: p.id,
+              docId: "",
+              innerId: p.id,
               isDirectPayment: false,
               sourceType: "factura",
               facturaId: inv.id,
@@ -472,61 +474,117 @@ export default function CobranzasPage() {
     if (isReadOnly) return;
     const item = typeof itemOrId === 'object' ? itemOrId : allCreditNotes.find(n => n.id === itemOrId) || { id: itemOrId };
     const montoDisplay = Number(item.monto || 0).toFixed(2);
-    if (!confirm(`¿Seguro que deseas eliminar esta Nota de Crédito por $${montoDisplay}? Esta acción la removerá del sistema y restaurará el saldo del socio.`)) return;
+    if (!confirm(`¿Seguro que deseas eliminar esta Nota de Crédito por ${montoDisplay}? Esta acción la removerá del sistema y restaurará el saldo del socio.`)) return;
 
     try {
       const batch = writeBatch(db);
       const nowServer = serverTimestamp();
 
-      // 1. Eliminar de colección payments si existe por ID
-      try {
-        const pRef = doc(db, "payments", item.id);
-        const pSnap = await getDoc(pRef);
-        if (pSnap.exists()) {
-          batch.delete(pRef);
+      // Recopilar todos los posibles IDs (Firestore doc.id real y campo interno paymentItem.id)
+      const candidateIds = new Set<string>(
+        [item.id, item.docId, item.innerId].filter(Boolean).map((v: any) => String(v))
+      );
+      const paymentDocIdsToDelete = new Set<string>();
+
+      // Buscar coincidencias en directPayments en memoria (resuelve el caso doc.id != data.id)
+      directPayments.forEach((dp: any) => {
+        const dpDocId = String(dp._docId || dp.id || "");
+        const dpInnerId = String(dp._innerId || "");
+        if (candidateIds.has(dpDocId) || (dpInnerId && candidateIds.has(dpInnerId))) {
+          if (dpDocId) paymentDocIdsToDelete.add(dpDocId);
+          if (dpInnerId) candidateIds.add(dpInnerId);
         }
-      } catch (errPayments) {
-        console.warn("Error verificando doc payments:", errPayments);
+      });
+
+      // 1. Eliminar de colección payments por doc.id real y por campo interno "id"
+      for (const cid of Array.from(candidateIds)) {
+        try {
+          const pRef = doc(db, "payments", cid);
+          const pSnap = await getDoc(pRef);
+          if (pSnap.exists()) {
+            paymentDocIdsToDelete.add(pSnap.id);
+            const inner = pSnap.data()?.id;
+            if (inner) candidateIds.add(String(inner));
+          }
+        } catch (errPayments) {
+          console.warn("Error verificando doc payments:", errPayments);
+        }
+        try {
+          const qByInnerId = query(collection(db, "payments"), where("id", "==", cid));
+          const qSnap = await getDocs(qByInnerId);
+          qSnap.docs.forEach(d => {
+            paymentDocIdsToDelete.add(d.id);
+            const inner = d.data()?.id;
+            if (inner) candidateIds.add(String(inner));
+          });
+        } catch (errQuery) {
+          console.warn("Error buscando payment por campo id:", errQuery);
+        }
       }
 
-      // 2. Revertir en facturas si está registrada en pagosYajustes de alguna factura
+      paymentDocIdsToDelete.forEach(docId => {
+        batch.delete(doc(db, "payments", docId));
+      });
+
+      const matchesDeletedPayment = (p: any) => {
+        if (!p) return false;
+        const pid = String(p.id || "");
+        return Boolean(pid && candidateIds.has(pid));
+      };
+
+      // 2. Revertir en facturas si está registrada en pagosYajustes / pagosAjustes de alguna factura
       for (const inv of allInvoices) {
-        const currentPagos = Array.isArray(inv.pagosYajustes) 
-          ? inv.pagosYajustes 
+        const localPagos = Array.isArray(inv.pagosYajustes)
+          ? inv.pagosYajustes
           : (Array.isArray(inv.pagosAjustes) ? inv.pagosAjustes : []);
-        
-        const hasPayment = currentPagos.some((p: any) => p.id === item.id);
+
+        const hasPayment = localPagos.some(matchesDeletedPayment);
         const isTargetInv = item.facturaId && inv.id === item.facturaId;
 
         if (hasPayment || isTargetInv) {
           const invRef = doc(db, "facturas", inv.id);
-          const updatedPagos = currentPagos.filter((p: any) => p.id !== item.id);
-          const totalAbonado = updatedPagos.reduce((acc: number, p: any) => {
-            if (p.anulado) return acc;
-            return p.tipoTransaccion === 'Reverso' ? acc - Number(p.monto || 0) : acc + Number(p.monto || 0);
-          }, 0);
-          const originalTotal = Number(inv.totalFactura || inv.total || 0);
-          const nuevoSaldo = Math.max(0, originalTotal - totalAbonado);
-          let nuevoEstado: EstadoCobranza = "Por Cobrar";
-          if (nuevoSaldo <= 0.01) nuevoEstado = "Pagada";
-          else if (totalAbonado > 0) nuevoEstado = "Parcialmente Cobrada";
+          const freshInvSnap = await getDoc(invRef);
+          const freshInvData = freshInvSnap.exists() ? freshInvSnap.data() : inv;
+          const currentPagos = Array.isArray(freshInvData.pagosYajustes)
+            ? freshInvData.pagosYajustes
+            : (Array.isArray(freshInvData.pagosAjustes) ? freshInvData.pagosAjustes : []);
+          const updatedPagos = currentPagos.filter((p: any) => !matchesDeletedPayment(p));
 
-          batch.update(invRef, {
-            pagosYajustes: updatedPagos,
-            saldoPendiente: nuevoSaldo,
-            estadoCobranza: nuevoEstado,
-            updatedAt: nowServer
-          });
+          if (updatedPagos.length !== currentPagos.length) {
+            const totalAbonado = updatedPagos.reduce((acc: number, p: any) => {
+              if (p.anulado) return acc;
+              return p.tipoTransaccion === 'Reverso' ? acc - Number(p.monto || 0) : acc + Number(p.monto || 0);
+            }, 0);
+            const originalTotal = Number(freshInvData.totalFactura || freshInvData.total || 0);
+            const nuevoSaldo = Math.max(0, originalTotal - totalAbonado);
+            let nuevoEstado: EstadoCobranza = "Por Cobrar";
+            if (nuevoSaldo <= 0.01) nuevoEstado = "Pagada";
+            else if (totalAbonado > 0) nuevoEstado = "Parcialmente Cobrada";
+
+            const invUpdate: any = {
+              pagosYajustes: updatedPagos,
+              saldoPendiente: nuevoSaldo,
+              estadoCobranza: nuevoEstado,
+              updatedAt: nowServer
+            };
+            if (Array.isArray(freshInvData.pagosAjustes)) {
+              invUpdate.pagosAjustes = updatedPagos;
+            }
+            batch.update(invRef, invUpdate);
+          }
         }
       }
 
-      // 3. Revertir en cliente si está en pagosSaldoInicial
+      // 3. Revertir en cliente si está en pagosSaldoInicial (usando lectura fresca)
       const clientsToCheck = (familyGroup && familyGroup.length > 0) ? familyGroup : (currentClient ? [currentClient] : []);
       for (const c of clientsToCheck) {
-        const currentSI = Array.isArray(c.pagosSaldoInicial) ? c.pagosSaldoInicial : [];
-        if (currentSI.some((p: any) => p.id === item.id)) {
-          const clientRef = doc(db, "clients", c.id);
-          const updatedSI = currentSI.filter((p: any) => p.id !== item.id);
+        const clientRef = doc(db, "clients", c.id);
+        const freshClientSnap = await getDoc(clientRef);
+        const currentSI = freshClientSnap.exists()
+          ? (Array.isArray(freshClientSnap.data().pagosSaldoInicial) ? freshClientSnap.data().pagosSaldoInicial : [])
+          : (Array.isArray(c.pagosSaldoInicial) ? c.pagosSaldoInicial : []);
+        const updatedSI = currentSI.filter((p: any) => !matchesDeletedPayment(p));
+        if (updatedSI.length !== currentSI.length) {
           batch.update(clientRef, {
             pagosSaldoInicial: updatedSI,
             updatedAt: nowServer
@@ -538,7 +596,11 @@ export default function CobranzasPage() {
       invalidateRelatedCaches();
 
       // Actualizar estado local inmediatamente
-      setDirectPayments(prev => prev.filter(p => p.id !== item.id));
+      setDirectPayments(prev => prev.filter(p => {
+        const dpDocId = String(p._docId || p.id || "");
+        const dpInnerId = String(p._innerId || "");
+        return !paymentDocIdsToDelete.has(dpDocId) && !candidateIds.has(dpDocId) && !(dpInnerId && candidateIds.has(dpInnerId));
+      }));
       toast({ 
         title: "Nota de Crédito Eliminada", 
         description: `Se eliminó la Nota de Crédito por $${montoDisplay} y se restauró el saldo.` 
@@ -580,8 +642,9 @@ export default function CobranzasPage() {
         const rawDate = toDate(line.fechaTransaccion) || new Date();
         const fechaTx = Timestamp.fromDate(rawDate);
 
+        const globalPaymentRef = doc(collection(db, "payments"));
         const newPayment: any = {
-          id: Math.random().toString(36).substr(2, 9),
+          id: globalPaymentRef.id,
           tipoTransaccion: line.tipoTransaccion,
           metodoPago: line.metodoPago || "",
           monto: montoNum,
@@ -601,8 +664,6 @@ export default function CobranzasPage() {
         const inv = allInvoices.find(i => i.id === line.invoiceId);
         const invClientId = inv?.clientId || inv?.clienteId || selectedClientId;
         const invClientName = inv?._ownerClientName || inv?.clienteNombre || inv?.clientName || currentClient?.displayName || currentClient?.name || "Socio";
-
-        const globalPaymentRef = doc(collection(db, "payments"));
         const globalPaymentData: any = {
           ...newPayment,
           clienteId: invClientId,
