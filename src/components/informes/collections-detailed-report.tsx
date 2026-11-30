@@ -13,9 +13,10 @@ interface CollectionsDetailedReportProps {
   dateFrom: string;
   dateTo: string;
   client?: any;
+  familyClientIds?: string[];
 }
 
-export function CollectionsDetailedReport({ collections, dateFrom, dateTo, client }: CollectionsDetailedReportProps) {
+export function CollectionsDetailedReport({ collections, dateFrom, dateTo, client, familyClientIds }: CollectionsDetailedReportProps) {
   const [fechaGenerada, setFechaGenerada] = useState('');
   const [isExporting, setIsExporting] = useState(false);
 
@@ -39,18 +40,26 @@ export function CollectionsDetailedReport({ collections, dateFrom, dateTo, clien
 
   const reportLines = useMemo(() => {
     const from = new Date(dateFrom + "T00:00:00");
-    const to = new Date(dateTo + "T23:59:59");
+    const to = new Date(dateTo + "T23:59:59.999");
     const safeCollections = Array.isArray(collections) ? collections : [];
+    const allowedIds = new Set<string>(
+      familyClientIds && familyClientIds.length > 0
+        ? familyClientIds
+        : (client?.id ? [client.id] : [])
+    );
     
     // Usaremos un Map para evitar duplicados entre cobros globales y cobros embebidos
     const uniqueLines = new Map<string, any>();
     
-    safeCollections.forEach(col => {
+    safeCollections.forEach((col, colIdx) => {
       if (!col) return;
 
-      // Filtrar por cliente si se seleccionó uno específico
-      if (client && client.id && col.clientId !== client.id && col.clienteId !== client.id) {
-        return;
+      // Filtrar por cliente (o grupo familiar) si se seleccionó uno específico
+      if (allowedIds.size > 0) {
+        const cid = col.clientId || col.clienteId || "";
+        if (!cid || !allowedIds.has(cid)) {
+          return;
+        }
       }
 
       // Comprobar si tiene estructura anidada (por ejemplo, si es una factura o un documento legacy con sub-pagos)
@@ -58,7 +67,7 @@ export function CollectionsDetailedReport({ collections, dateFrom, dateTo, clien
 
       if (hasNested) {
         const movimientos = Array.isArray(col.pagosYajustes) ? col.pagosYajustes : (Array.isArray(col.pagosAjustes) ? col.pagosAjustes : []);
-        movimientos.forEach((p: any) => {
+        movimientos.forEach((p: any, pIdx: number) => {
           if (!p || p.anulado) return;
 
           // Obtener y validar la fecha del pago individual
@@ -70,8 +79,8 @@ export function CollectionsDetailedReport({ collections, dateFrom, dateTo, clien
           const montoVal = Number(p.monto || 0);
           const timeVal = pDate.getTime();
           
-          // Generar una clave de deduplicación segura basada en datos transaccionales clave
-          const key = `${normalizedTipo}-${montoVal}-${timeVal}-${normalizedMetodo}`;
+          // Generar una clave de deduplicación segura basada en ID único o datos transaccionales clave
+          const key = p.id || `${normalizedTipo}-${montoVal}-${timeVal}-${normalizedMetodo}-${col.id || pIdx}`;
           
           if (!uniqueLines.has(key)) {
             uniqueLines.set(key, {
@@ -85,7 +94,7 @@ export function CollectionsDetailedReport({ collections, dateFrom, dateTo, clien
           }
         });
       } else {
-        // Estructura plana (pago individual de la colección 'payments')
+        // Estructura plana (pago individual de la colección 'payments' o pagosSaldoInicial)
         if (col.anulado) return;
 
         const pDate = toDate(col.fechaTransaccion || col.fecha || col.createdAt || col.date);
@@ -96,8 +105,8 @@ export function CollectionsDetailedReport({ collections, dateFrom, dateTo, clien
         const montoVal = Number(col.monto || 0);
         const timeVal = pDate.getTime();
 
-        // Generar una clave de deduplicación segura basada en datos transaccionales clave
-        const key = `${normalizedTipo}-${montoVal}-${timeVal}-${normalizedMetodo}`;
+        // Generar una clave de deduplicación segura basada en ID único o datos transaccionales clave
+        const key = col.id || `${normalizedTipo}-${montoVal}-${timeVal}-${normalizedMetodo}-${col.facturaId || col.numeroFactura || colIdx}`;
 
         if (!uniqueLines.has(key)) {
           uniqueLines.set(key, {

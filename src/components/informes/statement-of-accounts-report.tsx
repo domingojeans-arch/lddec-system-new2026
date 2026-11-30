@@ -20,10 +20,13 @@ interface StatementOfAccountsReportProps {
 
 type SortKey = "name" | "saldoAnterior" | "facturacion" | "nd" | "nc" | "retencion" | "cobro" | "saldoActual";
 
-function isMatchForClient(doc: any, client: any): boolean {
+function isMatchForClient(doc: any, client: any, knownClientIds?: Set<string>): boolean {
   if (!doc || !client) return false;
   const docCid = String(doc.clientId || doc.clienteId || "").trim();
-  if (docCid && docCid === client.id) return true;
+  if (docCid) {
+    if (docCid === client.id) return true;
+    if (knownClientIds && knownClientIds.has(docCid)) return false;
+  }
   
   const clientNames = [
     client.name,
@@ -82,6 +85,7 @@ export function StatementOfAccountsReport({ clients, invoices, payments, dateFro
   };
 
   const reportData = useMemo(() => {
+    const knownClientIds = new Set<string>((clients || []).map(c => String(c?.id || "").trim()).filter(Boolean));
     return groups.map(group => {
       const groupClients = clients.filter(c => {
         const rawClass = (c.classification || c.clasificacion || "nacional").toString().toLowerCase().trim();
@@ -90,14 +94,45 @@ export function StatementOfAccountsReport({ clients, invoices, payments, dateFro
       
       const clientRows = groupClients.map(client => {
         if (!client) return null;
-        const clientInvoices = invoices.filter(inv => isMatchForClient(inv, client));
+        const clientInvoices = invoices.filter(inv => isMatchForClient(inv, client, knownClientIds));
         
-        const clientPayments = (payments || []).filter((p: any) => {
-          if (!p) return false;
-          const isAnulado = Boolean(p.anulado) || p.estado === "anulado" || p.estado === "Anulado" || p.status === "anulado";
-          if (isAnulado) return false;
-          return isMatchForClient(p, client);
+        const uniqueClientPayments = new Map<string, any>();
+        clientInvoices.forEach(inv => {
+          const movs = Array.isArray(inv.pagosYajustes)
+            ? inv.pagosYajustes
+            : (Array.isArray(inv.pagosAjustes) ? inv.pagosAjustes : []);
+          movs.forEach((m: any, mIdx: number) => {
+            if (!m) return;
+            const isAnulado = Boolean(m.anulado) || m.estado === "anulado" || m.estado === "Anulado" || m.status === "anulado";
+            if (isAnulado) return;
+            const pDate = toDate(m.fechaTransaccion || m.fecha || m.createdAt);
+            const key = m.id || `${pDate?.getTime() || 0}_${Number(m.monto || 0)}_${m.tipoTransaccion || m.tipo || "PAGO"}_${inv.id || mIdx}`;
+            uniqueClientPayments.set(key, {
+              ...m,
+              facturaId: inv.id,
+              numeroFactura: inv.numeroFactura || ""
+            });
+          });
         });
+
+        (payments || []).forEach((p: any, pIdx: number) => {
+          if (!p) return;
+          const isAnulado = Boolean(p.anulado) || p.estado === "anulado" || p.estado === "Anulado" || p.status === "anulado";
+          if (isAnulado) return;
+          const isSI = p.origen === "saldoInicial" ||
+                       p.facturaId === "INITIAL_BALANCE_2026" ||
+                       p.numeroFactura === "SALDO INICIAL 2026" ||
+                       p.tipoTransaccion === "PAGO_INICIAL";
+          if (isSI) return;
+          if (!isMatchForClient(p, client, knownClientIds)) return;
+          const pDate = toDate(p.fechaTransaccion || p.fecha || p.createdAt);
+          const key = p.id || `${pDate?.getTime() || 0}_${Number(p.monto || 0)}_${p.tipoTransaccion || p.tipo || "PAGO"}_${p.facturaId || p.numeroFactura || pIdx}`;
+          if (!uniqueClientPayments.has(key)) {
+            uniqueClientPayments.set(key, p);
+          }
+        });
+
+        const clientPayments = Array.from(uniqueClientPayments.values());
 
         const metrics = calculateClientAccountingMetrics(
           Number(client.baseDebt || client.saldoInicial || 0),

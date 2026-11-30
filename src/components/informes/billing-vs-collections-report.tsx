@@ -55,7 +55,7 @@ export function BillingVsCollectionsReport({
 
   const reportData = useMemo(() => {
     const from = new Date(dateFrom + "T00:00:00");
-    const to = new Date(dateTo + "T23:59:59");
+    const to = new Date(dateTo + "T23:59:59.999");
 
     const safeEntries = Array.isArray(entries) ? entries : [];
     const safeInvoices = Array.isArray(invoices) ? invoices : [];
@@ -124,9 +124,9 @@ export function BillingVsCollectionsReport({
 
         // 1. Pagos embebidos en el objeto factura
         const invoiceMovs = invoice ? (Array.isArray(invoice.pagosYajustes) ? invoice.pagosYajustes : (Array.isArray((invoice as any).pagosAjustes) ? (invoice as any).pagosAjustes : [])) : [];
-        invoiceMovs.forEach((m: any) => {
+        invoiceMovs.forEach((m: any, mIdx: number) => {
           if (!m) return;
-          const key = `${m.tipoTransaccion || m.tipo || 'PAGO'}-${m.monto}-${toDate(m.fechaTransaccion || m.fecha || m.createdAt)?.getTime() || 0}`;
+          const key = m.id || `${m.tipoTransaccion || m.tipo || 'PAGO'}-${m.monto}-${toDate(m.fechaTransaccion || m.fecha || m.createdAt)?.getTime() || 0}-${mIdx}`;
           uniqueMvs.set(key, m);
         });
 
@@ -138,9 +138,9 @@ export function BillingVsCollectionsReport({
           return matchFacturaId || matchNumeroFactura;
         });
 
-        globalPayDocs.forEach((p: any) => {
+        globalPayDocs.forEach((p: any, pIdx: number) => {
           if (!p) return;
-          const key = `${p.tipoTransaccion || 'PAGO'}-${p.monto}-${toDate(p.fechaTransaccion || p.createdAt)?.getTime() || 0}`;
+          const key = p.id || `${p.tipoTransaccion || 'PAGO'}-${p.monto}-${toDate(p.fechaTransaccion || p.createdAt)?.getTime() || 0}-${pIdx}`;
           if (!uniqueMvs.has(key)) {
             uniqueMvs.set(key, {
               tipoTransaccion: p.tipoTransaccion || 'Pago',

@@ -17,6 +17,19 @@ const FECHA_BASE_2026 = new Date("2026-01-01T00:00:00");
  * Calcula métricas contables consistentes para un cliente en un rango de fechas.
  * El saldo inicial 2026 es el ancla de toda la contabilidad.
  */
+function classifyPaymentType(rawTipo: any): 'nd' | 'nc' | 'ret' | 'reverso' | 'cobro' {
+  const norm = String(rawTipo || "")
+    .trim()
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
+  if (norm.includes("reverso")) return "reverso";
+  if (norm.includes("debito") || norm === "saldo inicial") return "nd";
+  if (norm.includes("retencion")) return "ret";
+  if (norm.includes("credito") || norm.includes("descuento") || norm.includes("ajuste")) return "nc";
+  return "cobro";
+}
+
 export function calculateClientAccountingMetrics(
   baseDebt: number,
   dateFrom: string,
@@ -26,7 +39,7 @@ export function calculateClientAccountingMetrics(
   clientData?: any
 ): AccountingMetrics {
   const from = new Date(dateFrom + "T00:00:00");
-  const to = new Date(dateTo + "T23:59:59");
+  const to = new Date(dateTo + "T23:59:59.999");
 
   // ASEGURAR QUE EL FILTRO "DESDE" NUNCA SEA ANTERIOR A 2026 PARA ESTA LÓGICA
   const effectiveFrom = from < FECHA_BASE_2026 ? FECHA_BASE_2026 : from;
@@ -54,8 +67,7 @@ export function calculateClientAccountingMetrics(
     }
   });
 
-  // 2. Procesar Movimientos de Facturas (Payments)
-  // Use helper to filter payments within the period
+  // 2. Procesar Movimientos de Facturas y Notas Directas (Payments)
   const filteredPayments = filterPaymentsByDate(payments, FECHA_BASE_2026, to);
   filteredPayments.forEach(p => {
     // IMPORTANTE: Los pagos a saldo inicial se procesan de forma exclusiva y autoritativa en el paso 3
@@ -67,39 +79,22 @@ export function calculateClientAccountingMetrics(
     if (isSI) return;
 
     const monto = Number(p.monto || 0);
-    const tipo = (p.tipoTransaccion || "").toString();
-    let impact = 0;
-    let category: 'nd' | 'nc' | 'ret' | 'cobro' | 'none' = 'cobro';
-    if (tipo === 'Pago' || tipo === 'PAGO' || tipo.includes('Cruce') || tipo === 'PAGO_INICIAL') {
-      impact = -monto;
-      category = 'cobro';
-    } else if (tipo.includes('Retención')) {
-      impact = -monto;
-      category = 'ret';
-    } else if (tipo.includes('Crédito') || tipo.includes('Descuento')) {
-      impact = -monto;
-      category = 'nc';
-    } else if (tipo.includes('Débito') || tipo === 'Saldo Inicial') {
-      impact = monto;
-      category = 'nd';
-    } else if (tipo.includes('Reverso')) {
-      impact = monto;
-      category = 'cobro';
-    }
+    const kind = classifyPaymentType(p.tipoTransaccion || p.tipo);
+    const impact = (kind === 'nd' || kind === 'reverso') ? monto : -monto;
+
     const pDate = toDate(p.fechaTransaccion || p.fecha || p.createdAt);
     if (pDate && pDate < effectiveFrom) {
       previousMovementsNet += impact;
     } else {
-      if (category === 'cobro') {
-        if (tipo.includes('Reverso')) periodCobro -= monto;
-        else periodCobro += monto;
-      } else if (category === 'ret') periodRetencion += monto;
-      else if (category === 'nc') periodNC += monto;
-      else if (category === 'nd') periodND += monto;
+      if (kind === 'reverso') periodCobro -= monto;
+      else if (kind === 'cobro') periodCobro += monto;
+      else if (kind === 'ret') periodRetencion += monto;
+      else if (kind === 'nc') periodNC += monto;
+      else if (kind === 'nd') periodND += monto;
     }
   });
 
-  // 3. PROCESAR PAGOS DE SALDO INICIAL ESPECÍFICOS DEL CLIENTE (Solo 2026+)
+  // 3. PROCESAR PAGOS Y AJUSTES DE SALDO INICIAL ESPECÍFICOS DEL CLIENTE (Solo 2026+)
   const pagosInicial = clientData?.pagosSaldoInicial || [];
   let siPaymentsBeforeFrom = 0;
   let siPaymentsDuringPeriod = 0;
@@ -108,11 +103,20 @@ export function calculateClientAccountingMetrics(
   const filteredSI = filterPaymentsByDate(pagosInicial, FECHA_BASE_2026, to);
   filteredSI.forEach(p => {
     const monto = Number(p.monto || 0);
-    const d = toDate(p.fechaTransaccion || p.fecha);
+    const kind = classifyPaymentType(p.tipoTransaccion || p.tipo);
+    const d = toDate(p.fechaTransaccion || p.fecha || p.createdAt);
     if (d && d < effectiveFrom) {
-      siPaymentsBeforeFrom += monto;
+      if (kind === 'nd' || kind === 'reverso') {
+        siPaymentsBeforeFrom -= monto;
+      } else {
+        siPaymentsBeforeFrom += monto;
+      }
     } else {
-      siPaymentsDuringPeriod += monto;
+      if (kind === 'reverso') siPaymentsDuringPeriod -= monto;
+      else if (kind === 'cobro') siPaymentsDuringPeriod += monto;
+      else if (kind === 'ret') periodRetencion += monto;
+      else if (kind === 'nc') periodNC += monto;
+      else if (kind === 'nd') periodND += monto;
     }
   });
 

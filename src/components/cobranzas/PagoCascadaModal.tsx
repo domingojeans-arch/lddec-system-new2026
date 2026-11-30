@@ -117,9 +117,17 @@ export function PagoCascadaModal({
   const { user } = useAuth();
   const { toast } = useToast();
 
-  const [selectedYear, setSelectedYear] = useState<string>("2026");
-  const [selectedMonth, setSelectedMonth] = useState<string>("01");
-  const [fechaPago, setFechaPago] = useState<Date>(new Date(2026, 0, 31));
+  const _nowInit = new Date();
+  const _initYear = _nowInit >= FECHA_BASE_2026 ? String(Math.min(2027, _nowInit.getFullYear())) : "2026";
+  const _initMonth = _nowInit >= FECHA_BASE_2026 ? String(_nowInit.getMonth() + 1).padStart(2, "0") : "01";
+
+  const [selectedYear, setSelectedYear] = useState<string>(_initYear);
+  const [selectedMonth, setSelectedMonth] = useState<string>(_initMonth);
+  const [fechaPago, setFechaPago] = useState<Date>(() => {
+    const dt = endOfMonth(new Date(parseInt(_initYear, 10), parseInt(_initMonth, 10) - 1, 1));
+    dt.setHours(12, 0, 0, 0);
+    return dt;
+  });
   const [isFechaPickerOpen, setIsFechaPickerOpen] = useState(false);
 
   const [tipoTransaccion, setTipoTransaccion] = useState<string>("Pago");
@@ -137,12 +145,13 @@ export function PagoCascadaModal({
   const [limitToSelectedMonth, setLimitToSelectedMonth] = useState<boolean>(false);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
 
-  // Al cambiar mes o año, actualizar la fecha tentativa al fin de ese mes
+  // Al cambiar mes o año, actualizar la fecha tentativa al fin de ese mes (mediodía para evitar bordes 23:59:59.999)
   useEffect(() => {
     const y = parseInt(selectedYear, 10);
     const m = parseInt(selectedMonth, 10) - 1;
     if (!isNaN(y) && !isNaN(m)) {
       const dt = endOfMonth(new Date(y, m, 1));
+      dt.setHours(12, 0, 0, 0);
       setFechaPago(dt);
     }
   }, [selectedYear, selectedMonth]);
@@ -349,6 +358,7 @@ export function PagoCascadaModal({
         const globalPaymentData: any = {
           ...paymentItem,
           clienteId: row.clientId,
+          clientId: row.clientId,
           clienteNombre: row.clienteNombre,
           origen: row.isInitialBalance ? "saldoInicial" : "factura",
           facturaId: row.isInitialBalance ? "INITIAL_BALANCE_2026" : row.id,

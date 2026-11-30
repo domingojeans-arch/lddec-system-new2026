@@ -34,6 +34,7 @@ import { db } from "@/lib/firebase";
 import { 
   collection, 
   doc, 
+  getDoc,
   serverTimestamp, 
   Timestamp, 
   writeBatch 
@@ -153,14 +154,20 @@ export function CrearNotaCreditoModal({
 
       batch.set(globalPaymentRef, paymentData);
 
-      // Si se vinculó a una factura específica, actualizar pagosYajustes y saldo de la factura
+      // Si se vinculó a una factura específica, actualizar pagosYajustes y saldo de la factura usando snapshot fresco
       if (!isSinFactura && targetInv) {
-        const currentPagos = Array.isArray(targetInv.pagosYajustes) ? targetInv.pagosYajustes : [];
+        const invRef = doc(db, "facturas", targetInv.id);
+        const freshInvSnap = await getDoc(invRef);
+        const freshInvData = freshInvSnap.exists() ? freshInvSnap.data() : targetInv;
+        const currentPagos = Array.isArray(freshInvData.pagosYajustes)
+          ? freshInvData.pagosYajustes
+          : (Array.isArray(freshInvData.pagosAjustes) ? freshInvData.pagosAjustes : []);
         const newPaymentForInv = {
           id: globalPaymentRef.id,
           tipoTransaccion: "Nota de Crédito",
           metodoPago: "",
           monto: montoNum,
+          numeroDocumento: cleanNC || undefined,
           fechaTransaccion: fechaTx,
           descripcion: cleanMotivo ? `NC ${cleanNC}: ${cleanMotivo}` : `Nota de Crédito ${cleanNC}`,
           fechaRegistro: nowLocal,
@@ -168,19 +175,19 @@ export function CrearNotaCreditoModal({
         };
         const updatedPagos = [...currentPagos, newPaymentForInv];
         
-        const totalAbonado = updatedPagos.reduce((acc, p) => {
+        const totalAbonado = updatedPagos.reduce((acc: number, p: any) => {
           if (p.anulado) return acc;
           return p.tipoTransaccion === 'Reverso' ? acc - Number(p.monto || 0) : acc + Number(p.monto || 0);
         }, 0);
         
-        const originalTotal = Number(targetInv.totalFactura || targetInv.total || 0);
+        const originalTotal = Number(freshInvData.totalFactura || freshInvData.total || 0);
         const nuevoSaldo = Math.max(0, originalTotal - totalAbonado);
         
         let nuevoEstado = "Por Cobrar";
         if (nuevoSaldo <= 0.01) nuevoEstado = "Pagada";
         else if (totalAbonado > 0) nuevoEstado = "Parcialmente Cobrada";
 
-        batch.update(doc(db, "facturas", targetInv.id), {
+        batch.update(invRef, {
           pagosYajustes: updatedPagos,
           saldoPendiente: nuevoSaldo,
           estadoCobranza: nuevoEstado,

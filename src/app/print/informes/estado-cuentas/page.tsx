@@ -12,10 +12,13 @@ import { Printer, Download, Loader2 } from "lucide-react";
 import { exportReportToPdf } from "@/lib/pdfExport";
 import { formatClientName } from "@/lib/format-name";
 
-function isMatchForClient(doc: any, client: any): boolean {
+function isMatchForClient(doc: any, client: any, knownClientIds?: Set<string>): boolean {
   if (!doc || !client) return false;
   const docCid = String(doc.clientId || doc.clienteId || "").trim();
-  if (docCid && docCid === client.id) return true;
+  if (docCid) {
+    if (docCid === client.id) return true;
+    if (knownClientIds && knownClientIds.has(docCid)) return false;
+  }
   
   const clientNames = [
     client.name,
@@ -75,6 +78,7 @@ function PrintContent() {
         ]);
 
         const clients = clientsSnap.docs.map(d => ({ id: d.id, ...d.data() as any }));
+        const knownClientIds = new Set<string>(clients.map(c => String(c.id || "").trim()).filter(Boolean));
         const invoices = invoicesSnap.docs.map(d => ({ id: d.id, ...d.data() as any }));
         const payments = paymentsSnap.docs.map(d => ({ id: d.id, ...d.data() as any }));
 
@@ -92,7 +96,7 @@ function PrintContent() {
           });
 
           const calculatedClients = groupClients.map(client => {
-            const clientInvoices = invoices.filter(inv => isMatchForClient(inv, client));
+            const clientInvoices = invoices.filter(inv => isMatchForClient(inv, client, knownClientIds));
             
             // Merge embedded and global payments
             const uniqueMvs = new Map<string, any>();
@@ -101,23 +105,28 @@ function PrintContent() {
                 ? inv.pagosYajustes 
                 : (Array.isArray(inv.pagosAjustes) ? inv.pagosAjustes : []);
               
-              invoiceMovs.forEach((m: any) => {
+              invoiceMovs.forEach((m: any, mIdx: number) => {
                 if (!m) return;
                 const isAnulado = Boolean(m.anulado) || m.estado === "anulado" || m.estado === "Anulado" || m.status === "anulado";
                 if (isAnulado) return;
                 const pDate = toDate(m.fechaTransaccion || m.fecha || m.createdAt);
-                const key = `${m.tipoTransaccion || m.tipo || 'PAGO'}-${Number(m.monto || 0)}-${pDate?.getTime() || 0}`;
+                const key = m.id || `${m.tipoTransaccion || m.tipo || 'PAGO'}-${Number(m.monto || 0)}-${pDate?.getTime() || 0}-${inv.id || mIdx}`;
                 uniqueMvs.set(key, m);
               });
             });
 
-            payments.forEach((p: any) => {
+            payments.forEach((p: any, pIdx: number) => {
               if (!p) return;
               const isAnulado = Boolean(p.anulado) || p.estado === "anulado" || p.estado === "Anulado" || p.status === "anulado";
               if (isAnulado) return;
-              if (isMatchForClient(p, client)) {
+              const isSI = p.origen === "saldoInicial" ||
+                           p.facturaId === "INITIAL_BALANCE_2026" ||
+                           p.numeroFactura === "SALDO INICIAL 2026" ||
+                           p.tipoTransaccion === "PAGO_INICIAL";
+              if (isSI) return;
+              if (isMatchForClient(p, client, knownClientIds)) {
                 const pDate = toDate(p.fechaTransaccion || p.fecha || p.createdAt);
-                const key = `${p.tipoTransaccion || 'PAGO'}-${Number(p.monto || 0)}-${pDate?.getTime() || 0}`;
+                const key = p.id || `${p.tipoTransaccion || 'PAGO'}-${Number(p.monto || 0)}-${pDate?.getTime() || 0}-${p.facturaId || p.numeroFactura || pIdx}`;
                 if (!uniqueMvs.has(key)) {
                   uniqueMvs.set(key, p);
                 }

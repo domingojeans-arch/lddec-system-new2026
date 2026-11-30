@@ -70,9 +70,10 @@ const normalizeSustancia = (s: string) =>
 
 interface ReportGeneratorPanelProps {
   clients: any[];
+  onClientsUpdated?: (clients: any[]) => void;
 }
 
-export function ReportGeneratorPanel({ clients }: ReportGeneratorPanelProps) {
+export function ReportGeneratorPanel({ clients, onClientsUpdated }: ReportGeneratorPanelProps) {
   const { toast } = useToast();
   const { user } = useAuth();
 
@@ -82,6 +83,7 @@ export function ReportGeneratorPanel({ clients }: ReportGeneratorPanelProps) {
   const [chemicalList, setChemicals] = useState<string[]>([]);
 
   const [reportData, setReportData] = useState<any>({
+    clients: [],
     entries: [],
     outputs: [],
     invoices: [],
@@ -185,9 +187,10 @@ export function ReportGeneratorPanel({ clients }: ReportGeneratorPanelProps) {
 
     try {
       const from = Timestamp.fromDate(new Date(filters.dateFrom + "T00:00:00"));
-      const to = Timestamp.fromDate(new Date(filters.dateTo + "T23:59:59"));
+      const to = Timestamp.fromDate(new Date(filters.dateTo + "T23:59:59.999"));
 
       const data: any = {
+        clients: [],
         entries: [],
         outputs: [],
         sampleOutputs: [],
@@ -218,7 +221,27 @@ export function ReportGeneratorPanel({ clients }: ReportGeneratorPanelProps) {
 
       const hasClientFilter = !typeLower.includes("operario") && !isQuimicos;
 
-      const selectedClientObj = clients.find(c => c.id === filters.clientId);
+      // Recargar siempre clientes frescos desde Firestore en reportes contables para reflejar al instante pagosSaldoInicial y vínculos familiares
+      let workingClients = clients;
+      if (isFacturacion) {
+        try {
+          const cSnap = await getDocs(collection(db, "clients"));
+          workingClients = cSnap.docs.map(d => ({ id: d.id, ...d.data() } as any)).sort((a, b) => {
+            const nameA = (a.name || a.nombre || "").trim().toUpperCase();
+            const nameB = (b.name || b.nombre || "").trim().toUpperCase();
+            return nameA.localeCompare(nameB, "es", { sensitivity: "base" });
+          });
+          data.clients = workingClients;
+          if (user) {
+            setTabCache(user.uid, user.role, "informes:clients", workingClients);
+          }
+          onClientsUpdated?.(workingClients);
+        } catch (errClients) {
+          console.warn("Could not refresh clients for report:", errClients);
+        }
+      }
+
+      const selectedClientObj = workingClients.find(c => c.id === filters.clientId);
       const normalizeStr = (s: any) => String(s ?? "").trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]/g, "");
       const targetClientId = filters.clientId && filters.clientId !== "all" ? normalizeStr(filters.clientId) : "";
       
@@ -234,7 +257,7 @@ export function ReportGeneratorPanel({ clients }: ReportGeneratorPanelProps) {
       // Miembros del grupo familiar para consolidación en reportes
       const rootTitularId = selectedClientObj?.parentClientId || selectedClientObj?.id || filters.clientId;
       const familyGroup = (filters.clientId && filters.clientId !== "all")
-        ? clients.filter(c => c.id === rootTitularId || c.parentClientId === rootTitularId || (selectedClientObj?.parentClientId && c.id === selectedClientObj.parentClientId))
+        ? workingClients.filter(c => c.id === rootTitularId || c.parentClientId === rootTitularId || (selectedClientObj?.parentClientId && c.id === selectedClientObj.parentClientId))
         : [];
       const familyGroupIds = Array.from(new Set(familyGroup.map(c => normalizeStr(c.id)).filter(Boolean)));
       const familyGroupNames = Array.from(new Set(familyGroup.flatMap(c => [
@@ -382,7 +405,7 @@ export function ReportGeneratorPanel({ clients }: ReportGeneratorPanelProps) {
 
         data.allInvoices = raw;
         data.invoices = raw.filter((d: any) => {
-          let parsedDate = d.fechaFactura?.toDate ? d.fechaFactura.toDate() : d.createdAt?.toDate ? d.createdAt.toDate() : d.invoiceDate ? new Date(d.invoiceDate) : d.date ? new Date(d.date) : d.timestamp ? new Date(d.timestamp) : null;
+          const parsedDate = toDate(d.fechaFactura || d.invoiceDate || d.date || d.createdAt || d.timestamp);
           return parsedDate && parsedDate >= fromDate && parsedDate <= toDateObj;
         });
         // Fetch payments dynamically from facturas and payments collection
@@ -625,33 +648,67 @@ export function ReportGeneratorPanel({ clients }: ReportGeneratorPanelProps) {
           {filters.type === "Liquidación de Pagos a Operarios" && <OperatorPayoutReport manualWorks={reportData.manualidades} dateFrom={filters.dateFrom} dateTo={filters.dateTo} selectedOperator={filters.operatorName} />}
           {filters.type === "Informe Detallado de Movimientos Químicos" && <ChemicalMovementsDetailedReport movements={reportData.chemicalMovements} chemicals={reportData.chemicalsStock} dateFrom={filters.dateFrom} dateTo={filters.dateTo} selectedSubstance={filters.chemicalId} />}
           {filters.type === "Informe de Movimientos Bancarios" && <BankMovementsReport accounts={reportData.cuentas} transactions={reportData.bankTransactions} dateFrom={filters.dateFrom} dateTo={filters.dateTo} />}
-          {filters.type === "Estado de Cuentas por Cliente a Fecha de Corte" && (
-            <StatementOfAccountsReport 
-              clients={filters.clientId === "all" ? clients : clients.filter(c => {
-                if (c.id === filters.clientId) return true;
-                const target = clients.find(cl => cl.id === filters.clientId);
-                if (!target) return false;
-                const rootId = target.parentClientId || target.id;
-                return c.id === rootId || c.parentClientId === rootId || (target.parentClientId && c.id === target.parentClientId);
-              })} 
-              invoices={reportData.allInvoices || reportData.invoices} 
-              payments={reportData.payments} 
-              dateFrom={filters.dateFrom} 
-              dateTo={filters.dateTo} 
-            />
-          )}
-          {(filters.type === "Estado de Cuenta Semanal por Cliente" || filters.type === "Estado de Cuenta Detallado (Formato Contable)") && (
-            <StatementOfAccountsDetailed 
-              client={clients.find(c => c.id === filters.clientId) || {}} 
-              clients={clients}
-              invoices={reportData.allInvoices || reportData.invoices} 
-              payments={reportData.payments}
-              dateFrom={filters.dateFrom} 
-              dateTo={filters.dateTo} 
-              onSelectClient={(cId) => setFilters(prev => ({ ...prev, clientId: cId }))}
-            />
-          )}
-          {filters.type === "Informe Detallado de Cobranzas" && <CollectionsDetailedReport collections={[...(reportData.payments || []), ...(reportData.allInvoices || reportData.invoices || [])]} dateFrom={filters.dateFrom} dateTo={filters.dateTo} client={filters.clientId === "all" ? null : clients.find(c => c.id === filters.clientId)} />}
+          {filters.type === "Estado de Cuentas por Cliente a Fecha de Corte" && (() => {
+            const activeClients = (reportData.clients && reportData.clients.length > 0) ? reportData.clients : clients;
+            return (
+              <StatementOfAccountsReport 
+                clients={filters.clientId === "all" ? activeClients : activeClients.filter((c: any) => {
+                  if (c.id === filters.clientId) return true;
+                  const target = activeClients.find((cl: any) => cl.id === filters.clientId);
+                  if (!target) return false;
+                  const rootId = target.parentClientId || target.id;
+                  return c.id === rootId || c.parentClientId === rootId || (target.parentClientId && c.id === target.parentClientId);
+                })} 
+                invoices={reportData.allInvoices || reportData.invoices} 
+                payments={reportData.payments} 
+                dateFrom={filters.dateFrom} 
+                dateTo={filters.dateTo} 
+              />
+            );
+          })()}
+          {(filters.type === "Estado de Cuenta Semanal por Cliente" || filters.type === "Estado de Cuenta Detallado (Formato Contable)") && (() => {
+            const activeClients = (reportData.clients && reportData.clients.length > 0) ? reportData.clients : clients;
+            return (
+              <StatementOfAccountsDetailed 
+                client={activeClients.find((c: any) => c.id === filters.clientId) || {}} 
+                clients={activeClients}
+                invoices={reportData.allInvoices || reportData.invoices} 
+                payments={reportData.payments}
+                dateFrom={filters.dateFrom} 
+                dateTo={filters.dateTo} 
+                onSelectClient={(cId) => setFilters(prev => ({ ...prev, clientId: cId }))}
+              />
+            );
+          })()}
+          {filters.type === "Informe Detallado de Cobranzas" && (() => {
+            const activeClients = (reportData.clients && reportData.clients.length > 0) ? reportData.clients : clients;
+            const target = filters.clientId === "all" ? null : activeClients.find((c: any) => c.id === filters.clientId);
+            const rootId = target ? (target.parentClientId || target.id) : "";
+            const famIds = target
+              ? activeClients
+                  .filter((c: any) => c.id === rootId || c.parentClientId === rootId || (target.parentClientId && c.id === target.parentClientId))
+                  .map((c: any) => c.id)
+              : [];
+            const siMovs = activeClients.flatMap((c: any) => {
+              const arr = Array.isArray(c.pagosSaldoInicial) ? c.pagosSaldoInicial : [];
+              return arr.map((p: any) => ({
+                ...p,
+                clientId: c.id,
+                clienteId: c.id,
+                clienteNombre: c.name || c.nombre || "Socio",
+                numeroFactura: "SALDO INICIAL 2026"
+              }));
+            });
+            return (
+              <CollectionsDetailedReport
+                collections={[...(reportData.payments || []), ...siMovs, ...(reportData.allInvoices || reportData.invoices || [])]}
+                dateFrom={filters.dateFrom}
+                dateTo={filters.dateTo}
+                client={target}
+                familyClientIds={famIds}
+              />
+            );
+          })()}
         </div>
       )}
     </div>

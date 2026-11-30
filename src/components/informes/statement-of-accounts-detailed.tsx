@@ -76,7 +76,7 @@ export function StatementOfAccountsDetailed({
   }, []);
 
   const from = useMemo(() => new Date(dateFrom + "T00:00:00"), [dateFrom]);
-  const to = useMemo(() => new Date(dateTo + "T23:59:59"), [dateTo]);
+  const to = useMemo(() => new Date(dateTo + "T23:59:59.999"), [dateTo]);
 
   // Formato de fechas DD/MM y DD/MM/AAAA
   const formatDateDayMonth = (d: Date): string => {
@@ -170,7 +170,8 @@ export function StatementOfAccountsDetailed({
       if (!uniqueMap.has(key)) {
         uniqueMap.set(key, {
           ...p,
-          tipoTransaccion: "PAGO_INICIAL",
+          tipoTransaccion: p.tipoTransaccion || p.tipo || "Pago",
+          origen: "saldoInicial",
           numeroFactura: "SALDO INICIAL 2026"
         });
       }

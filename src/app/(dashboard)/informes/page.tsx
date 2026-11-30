@@ -35,33 +35,51 @@ export default function InformesPage() {
     setMounted(true);
     if (!db || !user) return;
 
-    const cached = getTabCache<any[]>(user.uid, user.role, "informes:clients");
-    if (cached) {
-      setClients(cached.data);
-      setLoadingClients(false);
-      if (Date.now() - cached.fetchedAt <= 2 * 60 * 1000) return;
-    }
-
     let cancelled = false;
-    fetchTabOnce(user.uid, user.role, "informes:clients", async () => {
-      const snap = await getDocs(collection(db, "clients"));
-      const data = snap.docs.map(d => ({ id: d.id, ...d.data() } as any));
-      return data.sort((a, b) => {
-        const nameA = (a.name || a.nombre || "").trim().toUpperCase();
-        const nameB = (b.name || b.nombre || "").trim().toUpperCase();
-        return nameA.localeCompare(nameB, 'es', { sensitivity: 'base' });
-      });
-    }).then((sorted) => {
-      if (cancelled) return;
-      setClients(sorted);
-      setTabCache(user.uid, user.role, "informes:clients", sorted);
-    }).catch((e) => {
-      console.error("Error loading clients for reports:", e);
-    }).finally(() => {
-      if (!cancelled) setLoadingClients(false);
-    });
+    const loadClientsList = (force = false) => {
+      if (!force) {
+        const cached = getTabCache<any[]>(user.uid, user.role, "informes:clients");
+        if (cached) {
+          setClients(cached.data);
+          setLoadingClients(false);
+          if (Date.now() - cached.fetchedAt <= 2 * 60 * 1000) return;
+        }
+      }
 
-    return () => { cancelled = true; };
+      fetchTabOnce(user.uid, user.role, force ? `informes:clients:${Date.now()}` : "informes:clients", async () => {
+        const snap = await getDocs(collection(db, "clients"));
+        const data = snap.docs.map(d => ({ id: d.id, ...d.data() } as any));
+        return data.sort((a, b) => {
+          const nameA = (a.name || a.nombre || "").trim().toUpperCase();
+          const nameB = (b.name || b.nombre || "").trim().toUpperCase();
+          return nameA.localeCompare(nameB, 'es', { sensitivity: 'base' });
+        });
+      }).then((sorted) => {
+        if (cancelled) return;
+        setClients(sorted);
+        setTabCache(user.uid, user.role, "informes:clients", sorted);
+      }).catch((e) => {
+        console.error("Error loading clients for reports:", e);
+      }).finally(() => {
+        if (!cancelled) setLoadingClients(false);
+      });
+    };
+
+    loadClientsList(false);
+
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === "visible") {
+        loadClientsList(true);
+      }
+    };
+    window.addEventListener("focus", handleVisibilityOrFocus);
+    document.addEventListener("visibilitychange", handleVisibilityOrFocus);
+
+    return () => {
+      cancelled = true;
+      window.removeEventListener("focus", handleVisibilityOrFocus);
+      document.removeEventListener("visibilitychange", handleVisibilityOrFocus);
+    };
   }, [user]);
 
   if (!mounted) return null;
@@ -93,7 +111,7 @@ export default function InformesPage() {
             </TabsList>
 
             <TabsContent value="reportes" className="mt-0 outline-none">
-              <ReportGeneratorPanel clients={clients} />
+              <ReportGeneratorPanel clients={clients} onClientsUpdated={setClients} />
             </TabsContent>
 
             <TabsContent value="auditorias" className="mt-0 space-y-10 outline-none">

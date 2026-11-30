@@ -50,7 +50,7 @@ import { es } from "date-fns/locale";
 import { toDate } from "@/lib/toDate";
 import { calculateClientAccountingMetrics, filterPaymentsByDate } from "@/lib/accounting-motor";
 import { Badge } from "@/components/ui/badge";
-import { getTabCache, setTabCache } from "@/lib/tab-session-cache";
+import { getTabCache, setTabCache, invalidateTabCachePrefix } from "@/lib/tab-session-cache";
 
 const FECHA_BASE_2026 = new Date("2026-01-01T00:00:00");
 
@@ -262,8 +262,34 @@ export default function CobranzasPage() {
     };
   }, [activeClientIdsKey, searchParams]);
 
+  const invalidateRelatedCaches = () => {
+    invalidateTabCachePrefix(user?.uid, user?.role, "informes:");
+    invalidateTabCachePrefix(user?.uid, user?.role, "cobranzas:");
+    invalidateTabCachePrefix(user?.uid, user?.role, "clientes");
+  };
+
   const accountMetrics = useMemo(() => {
     if (!isGenerated || !selectedClientId || !currentClient || !dateFrom || !dateTo) return null;
+
+    const mergedMap = new Map<string, any>();
+    allInvoices.forEach((inv, invIdx) => {
+      const movs = Array.isArray(inv.pagosYajustes) ? inv.pagosYajustes : (Array.isArray(inv.pagosAjustes) ? inv.pagosAjustes : []);
+      movs.forEach((m: any, mIdx: number) => {
+        if (!m || m.anulado) return;
+        const pDate = toDate(m.fechaTransaccion || m.fecha || m.createdAt);
+        const key = m.id || `${pDate?.getTime() || 0}_${Number(m.monto || 0)}_${m.tipoTransaccion || m.tipo || 'PAGO'}_${inv.id || invIdx}_${mIdx}`;
+        mergedMap.set(key, m);
+      });
+    });
+    directPayments.forEach((p: any, pIdx: number) => {
+      if (!p || p.anulado) return;
+      const isSI = p.origen === "saldoInicial" || p.facturaId === "INITIAL_BALANCE_2026" || p.numeroFactura === "SALDO INICIAL 2026" || p.tipoTransaccion === "PAGO_INICIAL";
+      if (isSI) return;
+      const pDate = toDate(p.fechaTransaccion || p.fecha || p.createdAt);
+      const key = p.id || `${pDate?.getTime() || 0}_${Number(p.monto || 0)}_${p.tipoTransaccion || p.tipo || 'PAGO'}_${p.facturaId || pIdx}`;
+      if (!mergedMap.has(key)) mergedMap.set(key, p);
+    });
+    const mergedPayments = Array.from(mergedMap.values());
 
     if (isConsolidated && familyGroup.length > 1) {
       const totalBaseDebt = familyGroup.reduce((acc, c) => acc + Number(c.baseDebt || c.saldoInicial || 0), 0);
@@ -279,20 +305,20 @@ export default function CobranzasPage() {
         dateFrom, 
         dateTo, 
         allInvoices, 
-        allInvoices.flatMap(inv => Array.isArray(inv.pagosYajustes) ? inv.pagosYajustes : (Array.isArray(inv.pagosAjustes) ? inv.pagosAjustes : [])), 
+        mergedPayments, 
         syntheticFamilyClient
       );
     }
 
     return calculateClientAccountingMetrics(
-      Number(currentClient.baseDebt || 0), 
+      Number(currentClient.baseDebt || currentClient.saldoInicial || 0), 
       dateFrom, 
       dateTo, 
       allInvoices, 
-      allInvoices.flatMap(inv => Array.isArray(inv.pagosYajustes) ? inv.pagosYajustes : (Array.isArray(inv.pagosAjustes) ? inv.pagosAjustes : [])), 
+      mergedPayments, 
       currentClient
     );
-  }, [allInvoices, currentClient, dateFrom, dateTo, selectedClientId, isGenerated, isConsolidated, familyGroup]);
+  }, [allInvoices, directPayments, currentClient, dateFrom, dateTo, selectedClientId, isGenerated, isConsolidated, familyGroup]);
 
   /**
    * MOTOR DE RESOLUCIÓN DE PENDIENTES LDDEC 1.3
@@ -303,7 +329,7 @@ export default function CobranzasPage() {
     if (!isGenerated || !currentClient) return [];
 
     const from = dateFrom ? new Date(dateFrom + "T00:00:00") : new Date();
-    const to = dateTo ? new Date(dateTo + "T23:59:59") : new Date();
+    const to = dateTo ? new Date(dateTo + "T23:59:59.999") : new Date();
 
     const result: any[] = [];
 
@@ -509,6 +535,7 @@ export default function CobranzasPage() {
       }
 
       await batch.commit();
+      invalidateRelatedCaches();
 
       // Actualizar estado local inmediatamente
       setDirectPayments(prev => prev.filter(p => p.id !== item.id));
@@ -579,6 +606,7 @@ export default function CobranzasPage() {
         const globalPaymentData: any = {
           ...newPayment,
           clienteId: invClientId,
+          clientId: invClientId,
           clienteNombre: invClientName,
           origen: "factura",
           migrado: false,
@@ -586,22 +614,36 @@ export default function CobranzasPage() {
         };
 
         if (line.invoiceId === "INITIAL_BALANCE_2026") {
+          const targetClientForSI = (isConsolidated && familyGroup.length > 1)
+            ? (familyGroup.find(c => Number(c.baseDebt || c.saldoInicial || 0) > 0) || currentClient)
+            : currentClient;
+
+          globalPaymentData.clienteId = targetClientForSI.id;
+          globalPaymentData.clientId = targetClientForSI.id;
           globalPaymentData.origen = "saldoInicial";
           globalPaymentData.facturaId = "INITIAL_BALANCE_2026";
           globalPaymentData.numeroFactura = "SALDO INICIAL 2026";
           batch.set(globalPaymentRef, globalPaymentData);
 
-          const targetClientForSI = (isConsolidated && familyGroup.length > 1)
-            ? (familyGroup.find(c => Number(c.baseDebt || c.saldoInicial || 0) > 0) || currentClient)
-            : currentClient;
-
           const clientRef = doc(db, "clients", targetClientForSI.id);
-          const currentPagosSI = Array.isArray(targetClientForSI.pagosSaldoInicial) ? targetClientForSI.pagosSaldoInicial : [];
+          const freshClientSnap = await getDoc(clientRef);
+          const currentPagosSI = freshClientSnap.exists()
+            ? (Array.isArray(freshClientSnap.data().pagosSaldoInicial) ? freshClientSnap.data().pagosSaldoInicial : [])
+            : (Array.isArray(targetClientForSI.pagosSaldoInicial) ? targetClientForSI.pagosSaldoInicial : []);
           batch.update(clientRef, {
             pagosSaldoInicial: [...currentPagosSI, newPayment],
             updatedAt: nowServer
           });
-        } 
+        }
+        else if (line.invoiceId === "SIN_FACTURA") {
+          globalPaymentData.clienteId = selectedClientId;
+          globalPaymentData.clientId = selectedClientId;
+          globalPaymentData.clienteNombre = currentClient?.displayName || currentClient?.name || "Socio";
+          globalPaymentData.origen = "directo";
+          globalPaymentData.facturaId = "";
+          globalPaymentData.numeroFactura = "SIN FACTURA (AJUSTE DIRECTO)";
+          batch.set(globalPaymentRef, globalPaymentData);
+        }
         else {
           if (!inv) continue;
 
@@ -609,7 +651,12 @@ export default function CobranzasPage() {
           globalPaymentData.numeroFactura = inv.numeroFactura || inv.id;
           batch.set(globalPaymentRef, globalPaymentData);
 
-          const currentPagos = Array.isArray(inv.pagosYajustes) ? inv.pagosYajustes : [];
+          const invRef = doc(db, "facturas", inv.id);
+          const freshInvSnap = await getDoc(invRef);
+          const freshInvData = freshInvSnap.exists() ? freshInvSnap.data() : inv;
+          const currentPagos = Array.isArray(freshInvData.pagosYajustes)
+            ? freshInvData.pagosYajustes
+            : (Array.isArray(freshInvData.pagosAjustes) ? freshInvData.pagosAjustes : []);
           const updatedPagos = [...currentPagos, newPayment];
           
           const totalAbonado = updatedPagos.reduce((acc, p) => {
@@ -634,6 +681,7 @@ export default function CobranzasPage() {
       }
 
       await batch.commit();
+      invalidateRelatedCaches();
       toast({ title: "Recaudación Exitosa", description: "Los saldos han sido actualizados en la base de datos." });
       setPaymentLines([]); 
       setSelectedInvoices([]);
@@ -1167,6 +1215,7 @@ export default function CobranzasPage() {
           client={currentClient}
           allClients={clients}
           onSuccess={() => {
+            invalidateRelatedCaches();
             setIsGenerated(false);
             setTimeout(() => {
               handleGenerateClick();
@@ -1181,6 +1230,7 @@ export default function CobranzasPage() {
         allClients={clients}
         invoices={allInvoices}
         onSuccess={() => {
+          invalidateRelatedCaches();
           setIsGenerated(false);
           setTimeout(() => {
             handleGenerateClick();
@@ -1205,6 +1255,7 @@ export default function CobranzasPage() {
           familyGroup={familyGroup}
           isConsolidatedDefault={isConsolidated}
           onSuccess={() => {
+            invalidateRelatedCaches();
             setIsGenerated(false);
             setTimeout(() => {
               handleGenerateClick();
