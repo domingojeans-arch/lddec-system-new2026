@@ -69,7 +69,7 @@ export function EntriesDetailedReport({ entries, dateFrom, dateTo }: EntriesDeta
           .header-title { font-size: 16pt; font-weight: 900; text-transform: uppercase; margin-bottom: 2px; }
           .header-subtitle { font-size: 13pt; font-weight: 700; color: #3b82f6 !important; text-transform: uppercase; margin-bottom: 10px; }
           .meta-info { font-size: 9pt; font-weight: 600; color: #64748b !important; text-transform: uppercase; margin-bottom: 15px; }
-          table { width: 100% !important; max-width: 100% !important; border: 1.5pt solid black !important; border-collapse: collapse !important; }
+          table { width: 100% !important; max-width: 100% !important; table-layout: fixed !important; border: 1pt solid black !important; border-collapse: collapse !important; }
           thead { display: table-header-group !important; }
           tfoot { display: table-footer-group !important; }
           tr { page-break-inside: avoid !important; break-inside: avoid !important; }
@@ -123,15 +123,15 @@ export function EntriesDetailedReport({ entries, dateFrom, dateTo }: EntriesDeta
         <div className="space-y-8">
           <div className="space-y-4">
             <h3 className="text-lg font-black text-foreground uppercase tracking-tight print:text-black px-2">Ingresos de Producción</h3>
-            <div className="rounded-[2rem] border border-border bg-card overflow-hidden shadow-2xl print:border-black print:rounded-none">
-              <Table>
+            <div className="rounded-xl border border-border bg-card overflow-hidden shadow-2xl print:border-none print:shadow-none print:rounded-none">
+              <Table className="w-full table-fixed border-collapse tabular-nums [&_th]:border [&_th]:border-border [&_td]:border [&_td]:border-border [&_th]:px-3 [&_th]:py-3 [&_td]:px-3 [&_td]:py-2.5 [&_th]:align-middle [&_td]:align-middle print:[&_th]:border-black print:[&_td]:border-black">
                 <TableHeader className="bg-muted/50 print:bg-gray-100">
                   <TableRow>
-                    <TableHead className="text-[10px] font-black uppercase py-5 pl-8">Fecha</TableHead>
-                    <TableHead className="text-[10px] font-black uppercase">N° Ingreso</TableHead>
-                    <TableHead className="text-[10px] font-black uppercase">Cliente</TableHead>
-                    <TableHead className="text-[10px] font-black uppercase text-center">Lotes</TableHead>
-                    <TableHead className="text-[10px] font-black uppercase text-right pr-8">Prendas Ingresadas</TableHead>
+                    <TableHead className="w-[14%] text-[10px] font-black uppercase text-center">Fecha</TableHead>
+                    <TableHead className="w-[16%] text-[10px] font-black uppercase text-center">N° Ingreso</TableHead>
+                    <TableHead className="w-[42%] text-[10px] font-black uppercase text-left">Cliente</TableHead>
+                    <TableHead className="w-[10%] text-[10px] font-black uppercase text-center">Lotes</TableHead>
+                    <TableHead className="w-[18%] text-[10px] font-black uppercase text-right">Prendas Ingresadas</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -140,13 +140,13 @@ export function EntriesDetailedReport({ entries, dateFrom, dateTo }: EntriesDeta
                     const qty = getEntryTotalPrendas(e);
                     return (
                       <TableRow key={e.id}>
-                        <TableCell className="py-4 pl-8 text-xs font-medium">
+                        <TableCell className="text-center text-xs font-medium whitespace-nowrap">
                           {e.date?.toDate ? e.date.toDate().toLocaleDateString('es-EC') : (e.entryDate || 'S/F')}
                         </TableCell>
-                        <TableCell className="font-bold text-xs">{e.entryNumber || e.numeroIngreso || e.id}</TableCell>
-                        <TableCell className="text-xs font-medium uppercase truncate max-w-[200px]">{e.clientName || e.clienteNombre || "Socio"}</TableCell>
-                        <TableCell className="text-center text-xs">{rawLots.length}</TableCell>
-                        <TableCell className="text-right pr-8 font-black text-foreground">{formatNum(qty)}</TableCell>
+                        <TableCell className="text-center font-bold text-xs whitespace-nowrap">{e.entryNumber || e.numeroIngreso || e.id}</TableCell>
+                        <TableCell className="text-left text-xs font-medium uppercase"><div className="truncate">{e.clientName || e.clienteNombre || "Socio"}</div></TableCell>
+                        <TableCell className="text-center text-xs whitespace-nowrap">{rawLots.length}</TableCell>
+                        <TableCell className="text-right font-black text-foreground whitespace-nowrap">{formatNum(qty)}</TableCell>
                       </TableRow>
                     );
                   }) : (
@@ -159,15 +159,15 @@ export function EntriesDetailedReport({ entries, dateFrom, dateTo }: EntriesDeta
 
           <div className="space-y-4">
             <h3 className="text-lg font-black text-foreground uppercase tracking-tight print:text-black px-2">Ingresos de Muestras</h3>
-            <div className="rounded-[2rem] border border-border bg-card overflow-hidden shadow-2xl print:border-black print:rounded-none">
-              <Table>
+            <div className="rounded-xl border border-border bg-card overflow-hidden shadow-2xl print:border-none print:shadow-none print:rounded-none">
+              <Table className="w-full table-fixed border-collapse tabular-nums [&_th]:border [&_th]:border-border [&_td]:border [&_td]:border-border [&_th]:px-3 [&_th]:py-3 [&_td]:px-3 [&_td]:py-2.5 [&_th]:align-middle [&_td]:align-middle print:[&_th]:border-black print:[&_td]:border-black">
                 <TableHeader className="bg-muted/50 print:bg-gray-100">
                   <TableRow>
-                    <TableHead className="text-[10px] font-black uppercase py-5 pl-8">Fecha</TableHead>
-                    <TableHead className="text-[10px] font-black uppercase">N° Ingreso</TableHead>
-                    <TableHead className="text-[10px] font-black uppercase">Cliente</TableHead>
-                    <TableHead className="text-[10px] font-black uppercase text-center">Lotes</TableHead>
-                    <TableHead className="text-[10px] font-black uppercase text-right pr-8">Prendas Ingresadas</TableHead>
+                    <TableHead className="w-[14%] text-[10px] font-black uppercase text-center">Fecha</TableHead>
+                    <TableHead className="w-[16%] text-[10px] font-black uppercase text-center">N° Ingreso</TableHead>
+                    <TableHead className="w-[42%] text-[10px] font-black uppercase text-left">Cliente</TableHead>
+                    <TableHead className="w-[10%] text-[10px] font-black uppercase text-center">Lotes</TableHead>
+                    <TableHead className="w-[18%] text-[10px] font-black uppercase text-right">Prendas Ingresadas</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -176,13 +176,13 @@ export function EntriesDetailedReport({ entries, dateFrom, dateTo }: EntriesDeta
                     const qty = getEntryTotalPrendas(e);
                     return (
                       <TableRow key={e.id}>
-                        <TableCell className="py-4 pl-8 text-xs font-medium">
+                        <TableCell className="text-center text-xs font-medium whitespace-nowrap">
                           {e.date?.toDate ? e.date.toDate().toLocaleDateString('es-EC') : (e.entryDate || 'S/F')}
                         </TableCell>
-                        <TableCell className="font-bold text-xs">{e.entryNumber || e.numeroIngreso || e.id}</TableCell>
-                        <TableCell className="text-xs font-medium uppercase truncate max-w-[200px]">{e.clientName || e.clienteNombre || "Socio"}</TableCell>
-                        <TableCell className="text-center text-xs">{rawLots.length}</TableCell>
-                        <TableCell className="text-right pr-8 font-black text-primary">{formatNum(qty)}</TableCell>
+                        <TableCell className="text-center font-bold text-xs whitespace-nowrap">{e.entryNumber || e.numeroIngreso || e.id}</TableCell>
+                        <TableCell className="text-left text-xs font-medium uppercase"><div className="truncate">{e.clientName || e.clienteNombre || "Socio"}</div></TableCell>
+                        <TableCell className="text-center text-xs whitespace-nowrap">{rawLots.length}</TableCell>
+                        <TableCell className="text-right font-black text-primary whitespace-nowrap">{formatNum(qty)}</TableCell>
                       </TableRow>
                     );
                   }) : (

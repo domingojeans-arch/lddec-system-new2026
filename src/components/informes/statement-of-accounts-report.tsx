@@ -416,18 +416,18 @@ export function StatementOfAccountsReport({ clients, invoices, payments, dateFro
               <div className="bg-gray-100 dark:bg-gray-800 px-6 py-2 border-l-8 border-primary">
                 <h3 className="text-xs font-black uppercase tracking-[0.3em] text-black dark:text-gray-100">{group.label}</h3>
               </div>
-              <div className="rounded-2xl border border-border overflow-hidden bg-card shadow-sm">
-                <Table>
+              <div className="rounded-xl border border-border overflow-hidden bg-card shadow-sm print:rounded-none print:border-black">
+                <Table className="w-full table-fixed border-collapse [&_th]:border [&_th]:border-border [&_td]:border [&_td]:border-border [&_th]:px-3 [&_th]:py-3 [&_td]:px-3 [&_td]:py-2.5 [&_th]:align-middle [&_td]:align-middle">
                   <TableHeader className="bg-gray-50 dark:bg-gray-800/50">
                     <TableRow>
-                      <TableHead onClick={() => handleSort("name")} className="cursor-pointer text-[9px] font-black uppercase text-black dark:text-gray-200 py-4 pl-6">CLIENTE <SortIcon colKey="name" /></TableHead>
-                      <TableHead onClick={() => handleSort("saldoAnterior")} className="text-right text-[9px] font-black uppercase text-black dark:text-gray-200">S. ANTERIOR <SortIcon colKey="saldoAnterior" /></TableHead>
-                      <TableHead onClick={() => handleSort("facturacion")} className="text-right text-[9px] font-black uppercase text-black dark:text-gray-200">FACTURACIÓN <SortIcon colKey="facturacion" /></TableHead>
-                      <TableHead onClick={() => handleSort("nd")} className="text-right text-[9px] font-black uppercase text-black dark:text-gray-200">N/D <SortIcon colKey="nd" /></TableHead>
-                      <TableHead onClick={() => handleSort("nc")} className="text-right text-[9px] font-black uppercase text-black dark:text-gray-200">N/C <SortIcon colKey="nc" /></TableHead>
-                      <TableHead onClick={() => handleSort("retencion")} className="text-right text-[9px] font-black uppercase text-black dark:text-gray-200">RETENCIÓN <SortIcon colKey="retencion" /></TableHead>
-                      <TableHead onClick={() => handleSort("cobro")} className="text-right text-[9px] font-black uppercase text-black dark:text-gray-200">COBRO <SortIcon colKey="cobro" /></TableHead>
-                      <TableHead onClick={() => handleSort("saldoActual")} className="text-right text-[9px] font-black uppercase text-black dark:text-gray-200 pr-6">SALDO ACTUAL <SortIcon colKey="saldoActual" /></TableHead>
+                      <TableHead onClick={() => handleSort("name")} className="w-[28%] cursor-pointer text-left text-[9px] font-black uppercase text-black dark:text-gray-200"><span className="inline-flex items-center">CLIENTE <SortIcon colKey="name" /></span></TableHead>
+                      <TableHead onClick={() => handleSort("saldoAnterior")} className="w-[10%] cursor-pointer text-right text-[9px] font-black uppercase text-black dark:text-gray-200"><span className="inline-flex items-center justify-end w-full">S. ANTERIOR <SortIcon colKey="saldoAnterior" /></span></TableHead>
+                      <TableHead onClick={() => handleSort("facturacion")} className="w-[11%] cursor-pointer text-right text-[9px] font-black uppercase text-black dark:text-gray-200"><span className="inline-flex items-center justify-end w-full">FACTURACIÓN <SortIcon colKey="facturacion" /></span></TableHead>
+                      <TableHead onClick={() => handleSort("nd")} className="w-[9%] cursor-pointer text-right text-[9px] font-black uppercase text-black dark:text-gray-200"><span className="inline-flex items-center justify-end w-full">N/D <SortIcon colKey="nd" /></span></TableHead>
+                      <TableHead onClick={() => handleSort("nc")} className="w-[9%] cursor-pointer text-right text-[9px] font-black uppercase text-black dark:text-gray-200"><span className="inline-flex items-center justify-end w-full">N/C <SortIcon colKey="nc" /></span></TableHead>
+                      <TableHead onClick={() => handleSort("retencion")} className="w-[10%] cursor-pointer text-right text-[9px] font-black uppercase text-black dark:text-gray-200"><span className="inline-flex items-center justify-end w-full">RETENCIÓN <SortIcon colKey="retencion" /></span></TableHead>
+                      <TableHead onClick={() => handleSort("cobro")} className="w-[11%] cursor-pointer text-right text-[9px] font-black uppercase text-black dark:text-gray-200"><span className="inline-flex items-center justify-end w-full">COBRO <SortIcon colKey="cobro" /></span></TableHead>
+                      <TableHead onClick={() => handleSort("saldoActual")} className="w-[12%] cursor-pointer text-right text-[9px] font-black uppercase text-black dark:text-gray-200"><span className="inline-flex items-center justify-end w-full">SALDO ACTUAL <SortIcon colKey="saldoActual" /></span></TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody className="tabular-nums">

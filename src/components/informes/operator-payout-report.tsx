@@ -124,7 +124,7 @@ export function OperatorPayoutReport({ manualWorks, dateFrom, dateTo, selectedOp
           .header-title { font-size: 16pt; font-weight: 900; text-transform: uppercase; margin-bottom: 2px; }
           .header-subtitle { font-size: 13pt; font-weight: 700; color: #3b82f6 !important; text-transform: uppercase; margin-bottom: 10px; }
           .meta-info { font-size: 9pt; font-weight: 600; color: #64748b !important; text-transform: uppercase; margin-bottom: 15px; }
-          table { width: 100% !important; max-width: 100% !important; border: 1.5pt solid black !important; border-collapse: collapse !important; }
+          table { width: 100% !important; max-width: 100% !important; table-layout: fixed !important; border: 1pt solid black !important; border-collapse: collapse !important; }
           thead { display: table-header-group !important; }
           tfoot { display: table-footer-group !important; }
           tr { page-break-inside: avoid !important; break-inside: avoid !important; }
@@ -168,32 +168,32 @@ export function OperatorPayoutReport({ manualWorks, dateFrom, dateTo, selectedOp
           </div>
         </div>
 
-        <div className="rounded-[2rem] border border-border bg-card overflow-hidden shadow-2xl print:border-black print:rounded-none">
-          <Table>
+        <div className="rounded-xl border border-border bg-card overflow-hidden shadow-2xl print:border-none print:shadow-none print:rounded-none">
+          <Table className="w-full table-fixed border-collapse tabular-nums [&_th]:border [&_th]:border-border [&_td]:border [&_td]:border-border [&_th]:px-3 [&_th]:py-3 [&_td]:px-3 [&_td]:py-2.5 [&_th]:align-middle [&_td]:align-middle print:[&_th]:border-black print:[&_td]:border-black">
             <TableHeader className="bg-muted/50 print:bg-gray-100">
               <TableRow>
-                <TableHead className="text-[10px] font-black uppercase py-5 pl-6 w-10">#</TableHead>
+                <TableHead className="w-[5%] text-[10px] font-black uppercase text-center">#</TableHead>
                 <TableHead 
                   onClick={() => handleSort("fecha")}
-                  className="text-[10px] font-black uppercase py-5 pl-4 cursor-pointer group hover:bg-muted/80 transition-colors"
+                  className="w-[11%] text-[10px] font-black uppercase text-center cursor-pointer group hover:bg-muted/80 transition-colors"
                 >
-                  <div className="flex items-center">
+                  <div className="flex items-center justify-center">
                     Fecha <SortIcon colKey="fecha" />
                   </div>
                 </TableHead>
-                <TableHead className="text-[10px] font-black uppercase">Cliente</TableHead>
+                <TableHead className="w-[22%] text-[10px] font-black uppercase text-left">Cliente</TableHead>
                 <TableHead 
                   onClick={() => handleSort("loteNumero")}
-                  className="text-[10px] font-black uppercase cursor-pointer group hover:bg-muted/80 transition-colors"
+                  className="w-[11%] text-[10px] font-black uppercase text-center cursor-pointer group hover:bg-muted/80 transition-colors"
                 >
-                  <div className="flex items-center">
+                  <div className="flex items-center justify-center">
                     Lote <SortIcon colKey="loteNumero" />
                   </div>
                 </TableHead>
-                <TableHead className="text-[10px] font-black uppercase">Manualidad</TableHead>
-                <TableHead className="text-[10px] font-black uppercase text-right">Costo</TableHead>
-                <TableHead className="text-[10px] font-black uppercase text-center">Cant.</TableHead>
-                <TableHead className="text-[10px] font-black uppercase text-right pr-8">Total</TableHead>
+                <TableHead className="w-[21%] text-[10px] font-black uppercase text-left">Manualidad</TableHead>
+                <TableHead className="w-[10%] text-[10px] font-black uppercase text-right">Costo</TableHead>
+                <TableHead className="w-[8%] text-[10px] font-black uppercase text-center">Cant.</TableHead>
+                <TableHead className="w-[12%] text-[10px] font-black uppercase text-right">Total</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -201,16 +201,16 @@ export function OperatorPayoutReport({ manualWorks, dateFrom, dateTo, selectedOp
                 const date = toDate(w.fecha || w.fechaStr || w.workDate || w.createdAt);
                 return (
                   <TableRow key={idx}>
-                    <TableCell className="py-4 pl-6 text-[10px] font-black text-muted-foreground">{idx + 1}</TableCell>
-                    <TableCell className="py-4 pl-4 text-xs font-medium">{date ? date.toLocaleDateString('es-EC') : "---"}</TableCell>
-                    <TableCell className="text-xs font-bold uppercase truncate max-w-[150px]">{w.clienteNombre || "Socio"}</TableCell>
-                    <TableCell className="font-black text-blue-600 text-xs">{w.loteNumero}</TableCell>
-                    <TableCell className="text-xs font-medium uppercase">{w.proceso}</TableCell>
-                    <TableCell className="text-right font-bold text-xs text-muted-foreground">
+                    <TableCell className="text-center text-[10px] font-black text-muted-foreground whitespace-nowrap">{idx + 1}</TableCell>
+                    <TableCell className="text-center text-xs font-medium whitespace-nowrap">{date ? date.toLocaleDateString('es-EC') : "---"}</TableCell>
+                    <TableCell className="text-left text-xs font-bold uppercase"><div className="truncate">{w.clienteNombre || "Socio"}</div></TableCell>
+                    <TableCell className="text-center font-black text-blue-600 text-xs whitespace-nowrap">{w.loteNumero}</TableCell>
+                    <TableCell className="text-left text-xs font-medium uppercase"><div className="truncate">{w.proceso}</div></TableCell>
+                    <TableCell className="text-right font-bold text-xs text-muted-foreground whitespace-nowrap">
                       {formatCurrency(w.precioUnitario || 0)}
                     </TableCell>
-                    <TableCell className="text-center font-black text-foreground">{w.cantidad}</TableCell>
-                    <TableCell className="text-right pr-8 font-black text-emerald-600">{formatCurrency(w.total)}</TableCell>
+                    <TableCell className="text-center font-black text-foreground whitespace-nowrap">{w.cantidad}</TableCell>
+                    <TableCell className="text-right font-black text-emerald-600 whitespace-nowrap">{formatCurrency(w.total)}</TableCell>
                   </TableRow>
                 );
               })}
@@ -222,10 +222,10 @@ export function OperatorPayoutReport({ manualWorks, dateFrom, dateTo, selectedOp
                 </TableRow>
               )}
             </TableBody>
-            <TableFooter className="bg-muted/20 print:bg-white print:border-t-2 print:border-black">
+            <TableFooter className="bg-muted/20 print:bg-white">
               <TableRow>
-                <TableCell colSpan={7} className="text-[10px] font-black uppercase pl-8 py-4">TOTAL A LIQUIDAR</TableCell>
-                <TableCell className="text-right pr-8 font-black text-foreground text-lg">{formatCurrency(totalAmount)}</TableCell>
+                <TableCell colSpan={7} className="text-left text-[10px] font-black uppercase py-3.5">TOTAL A LIQUIDAR</TableCell>
+                <TableCell className="text-right font-black text-foreground text-base whitespace-nowrap">{formatCurrency(totalAmount)}</TableCell>
               </TableRow>
             </TableFooter>
           </Table>

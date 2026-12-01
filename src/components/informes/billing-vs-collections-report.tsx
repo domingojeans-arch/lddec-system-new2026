@@ -236,7 +236,7 @@ export function BillingVsCollectionsReport({
           .header-title { font-size: 16pt; font-weight: 900; text-transform: uppercase; margin-bottom: 2px; }
           .header-subtitle { font-size: 13pt; font-weight: 700; color: #3b82f6 !important; text-transform: uppercase; margin-bottom: 10px; }
           .meta-info { font-size: 9pt; font-weight: 600; color: #64748b !important; text-transform: uppercase; margin-bottom: 15px; }
-          table { width: 100% !important; max-width: 100% !important; border: 1.5pt solid black !important; border-collapse: collapse !important; font-variant-numeric: tabular-nums !important; }
+          table { width: 100% !important; max-width: 100% !important; table-layout: fixed !important; border: 1pt solid black !important; border-collapse: collapse !important; font-variant-numeric: tabular-nums !important; }
           thead { display: table-header-group !important; }
           tfoot { display: table-footer-group !important; }
           tr { page-break-inside: avoid !important; break-inside: avoid !important; }
@@ -294,34 +294,34 @@ export function BillingVsCollectionsReport({
           </div>
         </div>
 
-        <div className="rounded-[2rem] border border-border bg-card overflow-hidden shadow-premium print:border-black print:rounded-none">
-          <Table>
+        <div className="rounded-xl border border-border bg-card overflow-hidden shadow-premium print:border-none print:shadow-none print:rounded-none">
+          <Table className="w-full table-fixed border-collapse tabular-nums [&_th]:border [&_th]:border-border [&_td]:border [&_td]:border-border [&_th]:px-3 [&_th]:py-3 [&_td]:px-3 [&_td]:py-2.5 [&_th]:align-middle [&_td]:align-middle print:[&_th]:border-black print:[&_td]:border-black">
             <TableHeader className="bg-muted/50 print:bg-gray-100">
               <TableRow>
-                <TableHead className="text-[10px] font-black uppercase py-5 pl-8">Fecha</TableHead>
-                <TableHead className="text-[10px] font-black uppercase">Ingreso</TableHead>
-                <TableHead className="text-[10px] font-black uppercase">Socio Industrial</TableHead>
-                <TableHead className="text-[10px] font-black uppercase">Factura</TableHead>
-                <TableHead className="text-[10px] font-black uppercase text-right">Total</TableHead>
-                <TableHead className="text-[10px] font-black uppercase text-right">Cobrado</TableHead>
-                <TableHead className="text-[10px] font-black uppercase text-right">Saldo</TableHead>
-                <TableHead className="text-[10px] font-black uppercase text-center pr-8">Estado</TableHead>
+                <TableHead className="w-[10%] text-[10px] font-black uppercase text-center">Fecha</TableHead>
+                <TableHead className="w-[10%] text-[10px] font-black uppercase text-center">Ingreso</TableHead>
+                <TableHead className="w-[24%] text-[10px] font-black uppercase text-left">Socio Industrial</TableHead>
+                <TableHead className="w-[14%] text-[10px] font-black uppercase text-center">Factura</TableHead>
+                <TableHead className="w-[10%] text-[10px] font-black uppercase text-right">Total</TableHead>
+                <TableHead className="w-[10%] text-[10px] font-black uppercase text-right">Cobrado</TableHead>
+                <TableHead className="w-[10%] text-[10px] font-black uppercase text-right">Saldo</TableHead>
+                <TableHead className="w-[12%] text-[10px] font-black uppercase text-center">Estado</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {displayedData.length > 0 ? (
                 displayedData.map((row, idx) => (
-                  <TableRow key={idx} className="border-border print:border-black hover:bg-muted/5">
-                    <TableCell className="py-4 pl-8 text-xs font-medium text-muted-foreground print:text-black">{row.fecha}</TableCell>
-                    <TableCell className="font-bold text-xs">{row.ingreso}</TableCell>
-                    <TableCell className="text-xs font-bold uppercase truncate max-w-[200px]">{row.cliente}</TableCell>
-                    <TableCell className="font-sans tabular-nums text-xs font-semibold text-primary print:text-black">{row.factura}</TableCell>
-                    <TableCell className="text-right text-xs font-bold">{row.total > 0 ? formatCurrency(row.total) : "---"}</TableCell>
-                    <TableCell className="text-right text-xs font-black text-emerald-600">{row.cobrado > 0 ? formatCurrency(row.cobrado) : "---"}</TableCell>
-                    <TableCell className="text-right text-xs font-black text-red-500">{row.saldo > 0 ? formatCurrency(row.saldo) : "---"}</TableCell>
-                    <TableCell className="text-center pr-8">
+                  <TableRow key={idx} className="hover:bg-muted/5">
+                    <TableCell className="text-center text-xs font-medium text-muted-foreground print:text-black whitespace-nowrap">{row.fecha}</TableCell>
+                    <TableCell className="text-center font-bold text-xs whitespace-nowrap">{row.ingreso}</TableCell>
+                    <TableCell className="text-left text-xs font-bold uppercase"><div className="truncate" title={row.cliente}>{row.cliente}</div></TableCell>
+                    <TableCell className="text-center font-sans tabular-nums text-xs font-semibold text-primary print:text-black whitespace-nowrap">{row.factura}</TableCell>
+                    <TableCell className="text-right text-xs font-bold whitespace-nowrap">{row.total > 0 ? formatCurrency(row.total) : "---"}</TableCell>
+                    <TableCell className="text-right text-xs font-black text-emerald-600 whitespace-nowrap">{row.cobrado > 0 ? formatCurrency(row.cobrado) : "---"}</TableCell>
+                    <TableCell className="text-right text-xs font-black text-red-500 whitespace-nowrap">{row.saldo > 0 ? formatCurrency(row.saldo) : "---"}</TableCell>
+                    <TableCell className="text-center">
                       <Badge variant="outline" className={cn(
-                        "text-[9px] font-black uppercase border-none px-2.5 py-0.5 rounded-full",
+                        "inline-flex items-center justify-center text-[9px] font-black uppercase border-none px-2 py-0.5 rounded-full whitespace-nowrap",
                         row.estado === "Pagada" ? "bg-emerald-500/10 text-emerald-600" : 
                         row.estado === "Parcialmente Cobrada" ? "bg-blue-500/10 text-blue-600" :
                         row.estado === "Por Cobrar" ? "bg-amber-500/10 text-amber-600" : "bg-red-500/10 text-red-600"
@@ -343,13 +343,13 @@ export function BillingVsCollectionsReport({
               )}
             </TableBody>
             {displayedData.length > 0 && (
-              <TableFooter className="bg-muted/20 print:bg-white print:border-t-2 print:border-black">
+              <TableFooter className="bg-muted/20 print:bg-white">
                 <TableRow>
-                  <TableCell colSpan={4} className="text-[10px] font-black uppercase pl-8 py-5">TOTALES AUDITORÍA</TableCell>
-                  <TableCell className="text-right font-black text-foreground">{formatCurrency(totals.total)}</TableCell>
-                  <TableCell className="text-right font-black text-emerald-600">{formatCurrency(totals.cobrado)}</TableCell>
-                  <TableCell className="text-right font-black text-red-500">{formatCurrency(totals.saldo)}</TableCell>
-                  <TableCell className="pr-8"></TableCell>
+                  <TableCell colSpan={4} className="text-left text-[10px] font-black uppercase py-3.5">TOTALES AUDITORÍA</TableCell>
+                  <TableCell className="text-right font-black text-foreground whitespace-nowrap">{formatCurrency(totals.total)}</TableCell>
+                  <TableCell className="text-right font-black text-emerald-600 whitespace-nowrap">{formatCurrency(totals.cobrado)}</TableCell>
+                  <TableCell className="text-right font-black text-red-500 whitespace-nowrap">{formatCurrency(totals.saldo)}</TableCell>
+                  <TableCell></TableCell>
                 </TableRow>
               </TableFooter>
             )}

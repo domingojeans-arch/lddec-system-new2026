@@ -172,7 +172,7 @@ export function BankMovementsReport({ accounts, transactions, dateFrom, dateTo }
           .header-title { font-size: 16pt; font-weight: 900; text-transform: uppercase; margin-bottom: 2px; }
           .header-subtitle { font-size: 13pt; font-weight: 700; color: #3b82f6 !important; text-transform: uppercase; margin-bottom: 10px; }
           .meta-info { font-size: 9pt; font-weight: 600; color: #64748b !important; text-transform: uppercase; margin-bottom: 15px; }
-          table { width: 100% !important; max-width: 100% !important; border: 1.5pt solid black !important; border-collapse: collapse !important; margin-bottom: 20px; font-variant-numeric: tabular-nums !important; }
+          table { width: 100% !important; max-width: 100% !important; table-layout: fixed !important; border: 1pt solid black !important; border-collapse: collapse !important; margin-bottom: 20px; font-variant-numeric: tabular-nums !important; }
           thead { display: table-header-group !important; }
           tfoot { display: table-footer-group !important; }
           tr { page-break-inside: avoid !important; break-inside: avoid !important; }
@@ -225,42 +225,44 @@ export function BankMovementsReport({ accounts, transactions, dateFrom, dateTo }
               <p className="text-lg font-black text-emerald-600">{formatCurrency(acc.saldoFinal)}</p>
             </div>
 
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead className="w-[100px]">Fecha</TableHead>
-                  <TableHead>Concepto / Referencia</TableHead>
-                  <TableHead className="text-right">Debe (+)</TableHead>
-                  <TableHead className="text-right">Haber (-)</TableHead>
-                  <TableHead className="text-right">Saldo</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                <TableRow className="bg-muted/20 font-bold">
-                  <TableCell>--</TableCell>
-                  <TableCell>SALDO ANTERIOR</TableCell>
-                  <TableCell colSpan={2}></TableCell>
-                  <TableCell className="text-right">{formatCurrency(acc.saldoAnterior)}</TableCell>
-                </TableRow>
-                {acc.history.map((tx: any, idx: number) => (
-                  <TableRow key={idx}>
-                    <TableCell>{tx.dateStr}</TableCell>
-                    <TableCell className="uppercase">{tx.concepto}</TableCell>
-                    <TableCell className="text-right text-emerald-600">{tx.debe > 0 ? formatCurrency(tx.debe) : ""}</TableCell>
-                    <TableCell className="text-right text-red-500">{tx.haber > 0 ? formatCurrency(tx.haber) : ""}</TableCell>
-                    <TableCell className="text-right font-bold">{formatCurrency(tx.saldo)}</TableCell>
+            <div className="rounded-xl border border-border bg-card overflow-hidden shadow-sm print:border-none print:shadow-none print:rounded-none">
+              <Table className="w-full table-fixed border-collapse tabular-nums [&_th]:border [&_th]:border-border [&_td]:border [&_td]:border-border [&_th]:px-3 [&_th]:py-3 [&_td]:px-3 [&_td]:py-2.5 [&_th]:align-middle [&_td]:align-middle print:[&_th]:border-black print:[&_td]:border-black">
+                <TableHeader className="bg-muted/50 print:bg-gray-100">
+                  <TableRow>
+                    <TableHead className="w-[12%] text-[10px] font-black uppercase text-center">Fecha</TableHead>
+                    <TableHead className="w-[46%] text-[10px] font-black uppercase text-left">Concepto / Referencia</TableHead>
+                    <TableHead className="w-[14%] text-[10px] font-black uppercase text-right">Debe (+)</TableHead>
+                    <TableHead className="w-[14%] text-[10px] font-black uppercase text-right">Haber (-)</TableHead>
+                    <TableHead className="w-[14%] text-[10px] font-black uppercase text-right">Saldo</TableHead>
                   </TableRow>
-                ))}
-              </TableBody>
-              <TableFooter className="bg-muted/20">
-                <TableRow>
-                  <TableCell colSpan={2} className="font-black uppercase">Resumen Cuenta</TableCell>
-                  <TableCell className="text-right font-black text-emerald-600">{formatCurrency(acc.totalDebe)}</TableCell>
-                  <TableCell className="text-right font-black text-red-500">{formatCurrency(acc.totalHaber)}</TableCell>
-                  <TableCell className="text-right font-black text-lg">{formatCurrency(acc.saldoFinal)}</TableCell>
-                </TableRow>
-              </TableFooter>
-            </Table>
+                </TableHeader>
+                <TableBody>
+                  <TableRow className="bg-muted/20 font-bold">
+                    <TableCell className="text-center text-xs">--</TableCell>
+                    <TableCell className="text-left text-xs">SALDO ANTERIOR</TableCell>
+                    <TableCell colSpan={2}></TableCell>
+                    <TableCell className="text-right text-xs whitespace-nowrap">{formatCurrency(acc.saldoAnterior)}</TableCell>
+                  </TableRow>
+                  {acc.history.map((tx: any, idx: number) => (
+                    <TableRow key={idx}>
+                      <TableCell className="text-center text-xs whitespace-nowrap">{tx.dateStr}</TableCell>
+                      <TableCell className="text-left text-xs uppercase"><div className="truncate">{tx.concepto}</div></TableCell>
+                      <TableCell className="text-right text-xs text-emerald-600 whitespace-nowrap">{tx.debe > 0 ? formatCurrency(tx.debe) : ""}</TableCell>
+                      <TableCell className="text-right text-xs text-red-500 whitespace-nowrap">{tx.haber > 0 ? formatCurrency(tx.haber) : ""}</TableCell>
+                      <TableCell className="text-right text-xs font-bold whitespace-nowrap">{formatCurrency(tx.saldo)}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+                <TableFooter className="bg-muted/20 print:bg-white">
+                  <TableRow>
+                    <TableCell colSpan={2} className="text-left text-[10px] font-black uppercase py-3.5">Resumen Cuenta</TableCell>
+                    <TableCell className="text-right font-black text-emerald-600 whitespace-nowrap">{formatCurrency(acc.totalDebe)}</TableCell>
+                    <TableCell className="text-right font-black text-red-500 whitespace-nowrap">{formatCurrency(acc.totalHaber)}</TableCell>
+                    <TableCell className="text-right font-black text-base whitespace-nowrap">{formatCurrency(acc.saldoFinal)}</TableCell>
+                  </TableRow>
+                </TableFooter>
+              </Table>
+            </div>
           </div>
         ))}
       </div>

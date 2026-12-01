@@ -87,7 +87,7 @@ export function ManualWorksDetailedReport({ manualWorks, dateFrom, dateTo }: Man
           .header-title { font-size: 16pt; font-weight: 900; text-transform: uppercase; margin-bottom: 2px; }
           .header-subtitle { font-size: 13pt; font-weight: 700; color: #3b82f6 !important; text-transform: uppercase; margin-bottom: 10px; }
           .meta-info { font-size: 9pt; font-weight: 600; color: #64748b !important; text-transform: uppercase; margin-bottom: 15px; }
-          table { width: 100% !important; max-width: 100% !important; border: 1.5pt solid black !important; border-collapse: collapse !important; }
+          table { width: 100% !important; max-width: 100% !important; table-layout: fixed !important; border: 1pt solid black !important; border-collapse: collapse !important; }
           thead { display: table-header-group !important; }
           tfoot { display: table-footer-group !important; }
           tr { page-break-inside: avoid !important; break-inside: avoid !important; }
@@ -159,16 +159,16 @@ export function ManualWorksDetailedReport({ manualWorks, dateFrom, dateTo }: Man
           </div>
         </div>
 
-        <div className="rounded-[2rem] border border-border bg-card overflow-hidden shadow-2xl print:border-black print:rounded-none">
-          <Table>
+        <div className="rounded-xl border border-border bg-card overflow-hidden shadow-2xl print:border-none print:shadow-none print:rounded-none">
+          <Table className="w-full table-fixed border-collapse tabular-nums [&_th]:border [&_th]:border-border [&_td]:border [&_td]:border-border [&_th]:px-3 [&_th]:py-3 [&_td]:px-3 [&_td]:py-2.5 [&_th]:align-middle [&_td]:align-middle print:[&_th]:border-black print:[&_td]:border-black">
             <TableHeader className="bg-muted/50 print:bg-gray-100">
               <TableRow>
-                <TableHead className="text-[10px] font-black uppercase py-5 pl-8">Fecha</TableHead>
-                <TableHead className="text-[10px] font-black uppercase">Operario</TableHead>
-                <TableHead className="text-[10px] font-black uppercase">Lote</TableHead>
-                <TableHead className="text-[10px] font-black uppercase">Proceso / Prenda</TableHead>
-                <TableHead className="text-[10px] font-black uppercase text-right">Cant.</TableHead>
-                <TableHead className="text-[10px] font-black uppercase text-right pr-8">Total</TableHead>
+                <TableHead className="w-[11%] text-[10px] font-black uppercase text-center">Fecha</TableHead>
+                <TableHead className="w-[24%] text-[10px] font-black uppercase text-left">Operario</TableHead>
+                <TableHead className="w-[12%] text-[10px] font-black uppercase text-center">Lote</TableHead>
+                <TableHead className="w-[29%] text-[10px] font-black uppercase text-left">Proceso / Prenda</TableHead>
+                <TableHead className="w-[10%] text-[10px] font-black uppercase text-right">Cant.</TableHead>
+                <TableHead className="w-[14%] text-[10px] font-black uppercase text-right">Total</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -177,26 +177,26 @@ export function ManualWorksDetailedReport({ manualWorks, dateFrom, dateTo }: Man
                 const dateStr = date ? date.toLocaleDateString('es-EC') : "S/F";
                 return (
                   <TableRow key={idx}>
-                    <TableCell className="py-4 pl-8 text-xs font-medium">{dateStr}</TableCell>
-                    <TableCell className="text-xs font-bold uppercase">{work.operarioNombre}</TableCell>
-                    <TableCell className="font-black text-blue-600 text-xs">{work.loteNumero}</TableCell>
-                    <TableCell>
+                    <TableCell className="text-center text-xs font-medium whitespace-nowrap">{dateStr}</TableCell>
+                    <TableCell className="text-left text-xs font-bold uppercase"><div className="truncate">{work.operarioNombre}</div></TableCell>
+                    <TableCell className="text-center font-black text-blue-600 text-xs whitespace-nowrap">{work.loteNumero}</TableCell>
+                    <TableCell className="text-left">
                       <div className="flex flex-col">
-                        <span className="text-[10px] font-black uppercase">{work.proceso}</span>
+                        <span className="text-[10px] font-black uppercase truncate">{work.proceso}</span>
                         <span className="text-[9px] font-medium text-muted-foreground">{work.tipoPrenda}</span>
                       </div>
                     </TableCell>
-                    <TableCell className="text-right text-sm font-black">{work.cantidad}</TableCell>
-                    <TableCell className="text-right pr-8 font-black text-emerald-600">{formatCurrency(work.total)}</TableCell>
+                    <TableCell className="text-right text-sm font-black whitespace-nowrap">{work.cantidad}</TableCell>
+                    <TableCell className="text-right font-black text-emerald-600 whitespace-nowrap">{formatCurrency(work.total)}</TableCell>
                   </TableRow>
                 );
               })}
             </TableBody>
-            <TableFooter className="bg-muted/20 print:bg-white print:border-t-2 print:border-black">
+            <TableFooter className="bg-muted/20 print:bg-white">
               <TableRow>
-                <TableCell colSpan={4} className="text-[10px] font-black uppercase pl-8 py-4">TOTALES DEL REPORTE</TableCell>
-                <TableCell className="text-right font-black text-foreground text-lg">{totals.totalPrendas}</TableCell>
-                <TableCell className="text-right pr-8 font-black text-emerald-600 text-lg">{formatCurrency(totals.totalInversion)}</TableCell>
+                <TableCell colSpan={4} className="text-left text-[10px] font-black uppercase py-3.5">TOTALES DEL REPORTE</TableCell>
+                <TableCell className="text-right font-black text-foreground text-base whitespace-nowrap">{totals.totalPrendas}</TableCell>
+                <TableCell className="text-right font-black text-emerald-600 text-base whitespace-nowrap">{formatCurrency(totals.totalInversion)}</TableCell>
               </TableRow>
             </TableFooter>
           </Table>

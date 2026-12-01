@@ -132,28 +132,63 @@ export async function exportReportToPdf(
       text-transform: uppercase !important;
       margin-bottom: 15px !important;
     }
+    #pdf-export-offscreen-sandbox div:has(> table),
+    #pdf-export-offscreen-sandbox div:has(> div > table) {
+      border-radius: 0 !important;
+      box-shadow: none !important;
+      overflow: visible !important;
+      border: none !important;
+    }
     #pdf-export-offscreen-sandbox table {
       width: 100% !important;
       max-width: 100% !important;
+      table-layout: fixed !important;
       border-collapse: collapse !important;
-      margin-top: 10px !important;
+      border: 1px solid #000000 !important;
+      margin-top: 8px !important;
       margin-bottom: 14px !important;
+      font-variant-numeric: tabular-nums !important;
+    }
+    #pdf-export-offscreen-sandbox tr {
+      border: none !important;
     }
     #pdf-export-offscreen-sandbox th {
       background-color: #f1f5f9 !important;
       border: 1px solid #000000 !important;
       color: #000000 !important;
-      font-weight: 900 !important;
+      font-weight: 800 !important;
       font-size: 8pt !important;
-      padding: 5px 6px !important;
-      text-align: inherit !important;
+      padding: 6px 6px !important;
+      vertical-align: middle !important;
+      line-height: 1.2 !important;
+      height: auto !important;
     }
     #pdf-export-offscreen-sandbox td {
       border: 1px solid #000000 !important;
       color: #000000 !important;
       font-size: 8pt !important;
-      padding: 4px 6px !important;
-      line-height: 1.15 !important;
+      padding: 5px 6px !important;
+      vertical-align: middle !important;
+      line-height: 1.2 !important;
+      word-wrap: break-word !important;
+      overflow-wrap: break-word !important;
+    }
+    #pdf-export-offscreen-sandbox tfoot td {
+      background-color: #f8fafc !important;
+      border-top: 1.5px solid #000000 !important;
+      font-weight: 800 !important;
+    }
+    #pdf-export-offscreen-sandbox th.text-left,
+    #pdf-export-offscreen-sandbox td.text-left {
+      text-align: left !important;
+    }
+    #pdf-export-offscreen-sandbox th.text-center,
+    #pdf-export-offscreen-sandbox td.text-center {
+      text-align: center !important;
+    }
+    #pdf-export-offscreen-sandbox th.text-right,
+    #pdf-export-offscreen-sandbox td.text-right {
+      text-align: right !important;
     }
     #pdf-export-offscreen-sandbox .bg-card,
     #pdf-export-offscreen-sandbox .bg-muted,

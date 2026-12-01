@@ -195,7 +195,7 @@ export function ChemicalMovementsDetailedReport({ movements, chemicals, dateFrom
           .header-title { font-size: 16pt; font-weight: 900; text-transform: uppercase; margin-bottom: 2px; }
           .header-subtitle { font-size: 13pt; font-weight: 700; color: #4f46e5 !important; text-transform: uppercase; margin-bottom: 10px; }
           .meta-info { font-size: 9pt; font-weight: 600; color: #64748b !important; text-transform: uppercase; margin-bottom: 15px; }
-          table { width: 100% !important; max-width: 100% !important; border: 1.5pt solid black !important; border-collapse: collapse !important; }
+          table { width: 100% !important; max-width: 100% !important; table-layout: fixed !important; border: 1pt solid black !important; border-collapse: collapse !important; }
           thead { display: table-header-group !important; }
           tfoot { display: table-footer-group !important; }
           tr { page-break-inside: avoid !important; break-inside: avoid !important; }
@@ -316,17 +316,17 @@ export function ChemicalMovementsDetailedReport({ movements, chemicals, dateFrom
           </div>
         )}
 
-        <div className="rounded-[2rem] border border-border bg-card overflow-hidden shadow-2xl print:border-black print:rounded-none">
-          <Table>
+        <div className="rounded-xl border border-border bg-card overflow-hidden shadow-2xl print:border-none print:shadow-none print:rounded-none">
+          <Table className="w-full table-fixed border-collapse tabular-nums [&_th]:border [&_th]:border-border [&_td]:border [&_td]:border-border [&_th]:px-3 [&_th]:py-3 [&_td]:px-3 [&_td]:py-2.5 [&_th]:align-middle [&_td]:align-middle print:[&_th]:border-black print:[&_td]:border-black">
             <TableHeader className="bg-muted/50 print:bg-gray-100">
               <TableRow>
-                <TableHead className="text-[9px] font-black uppercase py-5 pl-6">Fecha</TableHead>
-                <TableHead className="text-[9px] font-black uppercase">Insumo</TableHead>
-                <TableHead className="text-[9px] font-black uppercase">Tipo</TableHead>
-                <TableHead className="text-[9px] font-black uppercase">Ref (Orden/Lote)</TableHead>
-                <TableHead className="text-[9px] font-black uppercase">Proceso Técnico</TableHead>
-                <TableHead className="text-[9px] font-black uppercase text-right">Cant.</TableHead>
-                <TableHead className="text-[9px] font-black uppercase text-right pr-6">S. Post</TableHead>
+                <TableHead className="w-[13%] text-[9px] font-black uppercase text-center">Fecha</TableHead>
+                <TableHead className="w-[18%] text-[9px] font-black uppercase text-left">Insumo</TableHead>
+                <TableHead className="w-[10%] text-[9px] font-black uppercase text-center">Tipo</TableHead>
+                <TableHead className="w-[15%] text-[9px] font-black uppercase text-left">Ref (Orden/Lote)</TableHead>
+                <TableHead className="w-[20%] text-[9px] font-black uppercase text-left">Proceso Técnico</TableHead>
+                <TableHead className="w-[12%] text-[9px] font-black uppercase text-right">Cant.</TableHead>
+                <TableHead className="w-[12%] text-[9px] font-black uppercase text-right">S. Post</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -336,27 +336,27 @@ export function ChemicalMovementsDetailedReport({ movements, chemicals, dateFrom
                 const isAjuste = m.tipo === "AJUSTE";
                 
                 return (
-                  <TableRow key={idx} className="hover:bg-muted/5 transition-colors border-border print:border-black">
-                    <TableCell className="py-4 pl-6 text-xs font-medium">{date ? format(date, 'dd/MM/yy HH:mm') : "---"}</TableCell>
-                    <TableCell className="font-bold text-xs uppercase">{m.quimico}</TableCell>
-                    <TableCell>
+                  <TableRow key={idx} className="hover:bg-muted/5 transition-colors">
+                    <TableCell className="text-center text-xs font-medium whitespace-nowrap">{date ? format(date, 'dd/MM/yy HH:mm') : "---"}</TableCell>
+                    <TableCell className="text-left font-bold text-xs uppercase"><div className="truncate">{m.quimico}</div></TableCell>
+                    <TableCell className="text-center">
                       <Badge variant="outline" className={cn(
-                        "text-[8px] font-black border-none px-2 h-5 rounded-full uppercase",
+                        "inline-flex items-center justify-center text-[8px] font-black border-none px-2 h-5 rounded-full uppercase whitespace-nowrap",
                         isIngreso ? "bg-emerald-500/10 text-emerald-600" : (isAjuste ? "bg-indigo-500/10 text-indigo-600" : "bg-amber-500/10 text-amber-600")
                       )}>
                         {m.tipo}
                       </Badge>
                     </TableCell>
-                    <TableCell>
+                    <TableCell className="text-left">
                       <div className="flex flex-col">
-                        <span className="text-[10px] font-black text-primary uppercase">{m.order || "S/O"}</span>
-                        <span className="text-[9px] font-bold text-muted-foreground uppercase">LOT: {m.lote || "S/L"}</span>
+                        <span className="text-[10px] font-black text-primary uppercase truncate">{m.order || "S/O"}</span>
+                        <span className="text-[9px] font-bold text-muted-foreground uppercase truncate">LOT: {m.lote || "S/L"}</span>
                       </div>
                     </TableCell>
-                    <TableCell>
-                      <span className="text-[10px] font-medium uppercase text-foreground">{m.procesoTecnico || "S/D"}</span>
+                    <TableCell className="text-left">
+                      <div className="text-[10px] font-medium uppercase text-foreground truncate">{m.procesoTecnico || "S/D"}</div>
                     </TableCell>
-                    <TableCell className="text-right">
+                    <TableCell className="text-right whitespace-nowrap">
                       <span className={cn(
                         "text-xs font-black",
                         isIngreso ? "text-emerald-600" : "text-amber-600"
@@ -364,7 +364,7 @@ export function ChemicalMovementsDetailedReport({ movements, chemicals, dateFrom
                         {isIngreso ? "+" : "-"}{m.cant} {m.unit === 'gramos' ? 'g' : 'kg'}
                       </span>
                     </TableCell>
-                    <TableCell className="text-right pr-6">
+                    <TableCell className="text-right whitespace-nowrap">
                       <span className="text-xs font-bold text-muted-foreground">{m.stockPost ? `${m.stockPost.toFixed(2)} kg` : "---"}</span>
                     </TableCell>
                   </TableRow>
@@ -379,11 +379,11 @@ export function ChemicalMovementsDetailedReport({ movements, chemicals, dateFrom
                 </TableRow>
               )}
             </TableBody>
-            <TableFooter className="bg-muted/20 print:bg-white print:border-t-2 print:border-black">
+            <TableFooter className="bg-muted/20 print:bg-white">
               <TableRow>
-                <TableCell colSpan={5} className="text-[9px] font-black uppercase pl-6 py-4">Total Consumo Neto Período (Kg)</TableCell>
-                <TableCell className="text-right font-black text-amber-600 text-sm">{formatNum(periodMetrics.consumos)} kg</TableCell>
-                <TableCell className="pr-6"></TableCell>
+                <TableCell colSpan={5} className="text-left text-[9px] font-black uppercase py-3.5">Total Consumo Neto Período (Kg)</TableCell>
+                <TableCell className="text-right font-black text-amber-600 text-sm whitespace-nowrap">{formatNum(periodMetrics.consumos)} kg</TableCell>
+                <TableCell></TableCell>
               </TableRow>
             </TableFooter>
           </Table>

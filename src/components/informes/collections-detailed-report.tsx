@@ -219,30 +219,30 @@ export function CollectionsDetailedReport({ collections, dateFrom, dateTo, clien
       </div>
 
       {/* --- TABLA HTML (UI NORMAL) --- */}
-      <div className="rounded-[2rem] border border-border bg-card overflow-hidden shadow-2xl print-hidden">
-        <Table>
+      <div className="rounded-xl border border-border bg-card overflow-hidden shadow-2xl print-hidden">
+        <Table className="w-full table-fixed border-collapse tabular-nums [&_th]:border [&_th]:border-border [&_td]:border [&_td]:border-border [&_th]:px-3 [&_th]:py-3 [&_td]:px-3 [&_td]:py-2.5 [&_th]:align-middle [&_td]:align-middle print:[&_th]:border-black print:[&_td]:border-black">
           <TableHeader className="bg-muted/50">
             <TableRow>
-              <TableHead className="text-[10px] font-bold uppercase py-5 pl-8">Fecha</TableHead>
-              <TableHead className="text-[10px] font-bold uppercase">Cliente</TableHead>
-              <TableHead className="text-[10px] font-bold uppercase">Documento</TableHead>
-              <TableHead className="text-[10px] font-bold uppercase">Tipo / Método</TableHead>
-              <TableHead className="text-[10px] font-bold uppercase text-right pr-8">Monto</TableHead>
+              <TableHead className="w-[12%] text-[10px] font-bold uppercase text-center">Fecha</TableHead>
+              <TableHead className="w-[32%] text-[10px] font-bold uppercase text-left">Cliente</TableHead>
+              <TableHead className="w-[22%] text-[10px] font-bold uppercase text-left">Documento</TableHead>
+              <TableHead className="w-[18%] text-[10px] font-bold uppercase text-center">Tipo / Método</TableHead>
+              <TableHead className="w-[16%] text-[10px] font-bold uppercase text-right">Monto</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody className="tabular-nums">
             {reportLines.map((row, idx) => (
               <TableRow key={`ui-${idx}`}>
-                <TableCell className="py-4 pl-8 text-xs font-medium">{formatDateShort(row.fecha)}</TableCell>
-                <TableCell className="text-xs font-bold uppercase truncate block max-w-[220px]">{row.cliente}</TableCell>
-                <TableCell className="text-xs font-medium uppercase">{row.documento}</TableCell>
-                <TableCell>
-                  <div className="flex flex-col">
-                    <span className="text-[10px] font-bold uppercase text-slate-900">{row.tipo}</span>
+                <TableCell className="text-center text-xs font-medium whitespace-nowrap">{formatDateShort(row.fecha)}</TableCell>
+                <TableCell className="text-left text-xs font-bold uppercase"><div className="truncate">{row.cliente}</div></TableCell>
+                <TableCell className="text-left text-xs font-medium uppercase"><div className="truncate">{row.documento}</div></TableCell>
+                <TableCell className="text-center">
+                  <div className="flex flex-col items-center">
+                    <span className="text-[10px] font-bold uppercase text-slate-900 dark:text-slate-100">{row.tipo}</span>
                     <span className="text-[9px] font-medium text-slate-500">{row.metodo}</span>
                   </div>
                 </TableCell>
-                <TableCell className="text-right pr-8 font-bold text-emerald-600 text-xs tabular-nums">{formatCurrency(row.monto)}</TableCell>
+                <TableCell className="text-right font-bold text-emerald-600 text-xs tabular-nums whitespace-nowrap">{formatCurrency(row.monto)}</TableCell>
               </TableRow>
             ))}
             {reportLines.length === 0 && (
@@ -253,8 +253,8 @@ export function CollectionsDetailedReport({ collections, dateFrom, dateTo, clien
           </TableBody>
           <TableFooter className="bg-muted/20">
             <TableRow>
-              <TableCell colSpan={4} className="text-[10px] font-bold uppercase pl-8 py-4">TOTAL RECAUDACIÓN PERÍODO</TableCell>
-              <TableCell className="text-right pr-8 font-bold text-foreground text-lg tabular-nums">{formatCurrency(metrics.totalTransaccionado)}</TableCell>
+              <TableCell colSpan={4} className="text-left text-[10px] font-bold uppercase py-3.5">TOTAL RECAUDACIÓN PERÍODO</TableCell>
+              <TableCell className="text-right font-bold text-foreground text-base tabular-nums whitespace-nowrap">{formatCurrency(metrics.totalTransaccionado)}</TableCell>
             </TableRow>
           </TableFooter>
         </Table>

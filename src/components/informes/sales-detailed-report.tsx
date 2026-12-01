@@ -125,7 +125,7 @@ export function SalesDetailedReport({ invoices, dateFrom, dateTo }: SalesDetaile
           .header-title { font-size: 16pt; font-weight: 900; text-transform: uppercase; margin-bottom: 2px; }
           .header-subtitle { font-size: 13pt; font-weight: 700; color: #3b82f6 !important; text-transform: uppercase; margin-bottom: 10px; }
           .meta-info { font-size: 9pt; font-weight: 600; color: #64748b !important; text-transform: uppercase; margin-bottom: 15px; }
-          table { width: 100% !important; max-width: 100% !important; border: 1.5pt solid black !important; border-collapse: collapse !important; }
+          table { width: 100% !important; max-width: 100% !important; table-layout: fixed !important; border: 1pt solid black !important; border-collapse: collapse !important; }
           thead { display: table-header-group !important; }
           tfoot { display: table-footer-group !important; }
           tr { page-break-inside: avoid !important; break-inside: avoid !important; }
@@ -201,41 +201,41 @@ export function SalesDetailedReport({ invoices, dateFrom, dateTo }: SalesDetaile
           </div>
         </div>
 
-        <div className="rounded-[2rem] border border-border bg-card overflow-hidden shadow-2xl print:border-black print:rounded-none">
-          <Table>
+        <div className="rounded-xl border border-border bg-card overflow-hidden shadow-2xl print:border-none print:shadow-none print:rounded-none">
+          <Table className="w-full table-fixed border-collapse tabular-nums [&_th]:border [&_th]:border-border [&_td]:border [&_td]:border-border [&_th]:px-3 [&_th]:py-3 [&_td]:px-3 [&_td]:py-2.5 [&_th]:align-middle [&_td]:align-middle print:[&_th]:border-black print:[&_td]:border-black">
             <TableHeader className="bg-muted/50 print:bg-gray-100">
               <TableRow>
-                <TableHead className="text-[9px] font-black uppercase py-5 pl-6">Fecha</TableHead>
-                <TableHead className="text-[9px] font-black uppercase">N° Comprobante</TableHead>
-                <TableHead className="text-[9px] font-black uppercase">Socio Industrial</TableHead>
-                <TableHead className="text-[9px] font-black uppercase text-center">Tipo</TableHead>
-                <TableHead className="text-[9px] font-black uppercase text-right">Subtotal</TableHead>
-                <TableHead className="text-[9px] font-black uppercase text-right">IVA</TableHead>
-                <TableHead className="text-[9px] font-black uppercase text-right pr-6">Total</TableHead>
+                <TableHead className="w-[10%] text-[9px] font-black uppercase text-center">Fecha</TableHead>
+                <TableHead className="w-[18%] text-[9px] font-black uppercase text-left">N° Comprobante</TableHead>
+                <TableHead className="w-[28%] text-[9px] font-black uppercase text-left">Socio Industrial</TableHead>
+                <TableHead className="w-[11%] text-[9px] font-black uppercase text-center">Tipo</TableHead>
+                <TableHead className="w-[11%] text-[9px] font-black uppercase text-right">Subtotal</TableHead>
+                <TableHead className="w-[11%] text-[9px] font-black uppercase text-right">IVA</TableHead>
+                <TableHead className="w-[11%] text-[9px] font-black uppercase text-right">Total</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {reportData.map((row, idx) => (
-                <TableRow key={idx} className="border-border print:border-black hover:bg-muted/5 transition-colors">
-                  <TableCell className="py-4 pl-6 text-xs font-medium">{row.fecha}</TableCell>
-                  <TableCell>
+                <TableRow key={idx} className="hover:bg-muted/5 transition-colors">
+                  <TableCell className="text-center text-xs font-medium whitespace-nowrap">{row.fecha}</TableCell>
+                  <TableCell className="text-left">
                     <div className="flex flex-col">
-                      <span className="font-bold text-xs">{row.numero}</span>
+                      <span className="font-bold text-xs truncate">{row.numero}</span>
                       <span className="text-[8px] font-bold text-primary uppercase">ING: {row.ingresoRef}</span>
                     </div>
                   </TableCell>
-                  <TableCell className="text-xs font-medium uppercase truncate max-w-[200px]">{row.cliente}</TableCell>
+                  <TableCell className="text-left text-xs font-medium uppercase"><div className="truncate" title={row.cliente}>{row.cliente}</div></TableCell>
                   <TableCell className="text-center">
                     <Badge variant="outline" className={cn(
-                      "text-[8px] font-black uppercase border-none px-2 h-5 rounded-full",
+                      "inline-flex items-center justify-center text-[8px] font-black uppercase border-none px-2 h-5 rounded-full whitespace-nowrap",
                       row.tipo === "Factura" ? "bg-blue-500/10 text-blue-600" : "bg-amber-500/10 text-amber-600"
                     )}>
                       {row.tipo}
                     </Badge>
                   </TableCell>
-                  <TableCell className="text-right text-xs font-bold text-muted-foreground">{formatCurrency(row.subtotal)}</TableCell>
-                  <TableCell className="text-right text-xs font-bold text-amber-600">{formatCurrency(row.iva)}</TableCell>
-                  <TableCell className="text-right pr-6 font-black text-foreground text-sm">{formatCurrency(row.total)}</TableCell>
+                  <TableCell className="text-right text-xs font-bold text-muted-foreground whitespace-nowrap">{formatCurrency(row.subtotal)}</TableCell>
+                  <TableCell className="text-right text-xs font-bold text-amber-600 whitespace-nowrap">{formatCurrency(row.iva)}</TableCell>
+                  <TableCell className="text-right font-black text-foreground text-sm whitespace-nowrap">{formatCurrency(row.total)}</TableCell>
                 </TableRow>
               ))}
               {reportData.length === 0 && (
@@ -246,12 +246,12 @@ export function SalesDetailedReport({ invoices, dateFrom, dateTo }: SalesDetaile
                 </TableRow>
               )}
             </TableBody>
-            <TableFooter className="bg-muted/20 print:bg-white print:border-t-2 print:border-black">
+            <TableFooter className="bg-muted/20 print:bg-white">
               <TableRow>
-                <TableCell colSpan={4} className="text-[10px] font-black uppercase pl-6 py-5">TOTALES LIBRO DE VENTAS</TableCell>
-                <TableCell className="text-right font-black text-foreground">{formatCurrency(totals.subtotal)}</TableCell>
-                <TableCell className="text-right font-black text-amber-600">{formatCurrency(totals.iva)}</TableCell>
-                <TableCell className="text-right pr-6 font-black text-foreground text-lg">{formatCurrency(totals.total)}</TableCell>
+                <TableCell colSpan={4} className="text-left text-[10px] font-black uppercase py-3.5">TOTALES LIBRO DE VENTAS</TableCell>
+                <TableCell className="text-right font-black text-foreground whitespace-nowrap">{formatCurrency(totals.subtotal)}</TableCell>
+                <TableCell className="text-right font-black text-amber-600 whitespace-nowrap">{formatCurrency(totals.iva)}</TableCell>
+                <TableCell className="text-right font-black text-foreground text-base whitespace-nowrap">{formatCurrency(totals.total)}</TableCell>
               </TableRow>
             </TableFooter>
           </Table>
