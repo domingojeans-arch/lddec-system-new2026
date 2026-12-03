@@ -215,7 +215,7 @@ export function OutputsDetailedReport({ prodOutputs, sampleOutputs, dateFrom, da
           <div className="space-y-4">
             <h3 className="text-lg font-black text-foreground uppercase tracking-tight print:text-black px-2">Despachos de Producción</h3>
             <div className="rounded-xl border border-border bg-card overflow-hidden shadow-2xl print:border-none print:shadow-none print:rounded-none">
-              <Table className="w-full table-fixed border-collapse tabular-nums [&_th]:border [&_th]:border-border [&_td]:border [&_td]:border-border [&_th]:px-3 [&_th]:py-3 [&_td]:px-3 [&_td]:py-2.5 [&_th]:align-middle [&_td]:align-middle print:[&_th]:border-black print:[&_td]:border-black">
+              <Table className="w-full min-w-[700px] print:min-w-0 table-fixed border-collapse tabular-nums [&_th]:border [&_th]:border-border [&_td]:border [&_td]:border-border [&_th]:px-3 [&_th]:py-3 [&_td]:px-3 [&_td]:py-2.5 [&_th]:align-middle [&_td]:align-middle print:[&_th]:border-black print:[&_td]:border-black">
                 <TableHeader className="bg-muted/50 print:bg-gray-100">
                   <TableRow>
                     <TableHead className="w-[14%] text-[10px] font-black uppercase text-center">Fecha</TableHead>
@@ -236,7 +236,7 @@ export function OutputsDetailedReport({ prodOutputs, sampleOutputs, dateFrom, da
                       <TableRow key={out.id}>
                         <TableCell className="text-center text-xs font-medium whitespace-nowrap">{getFechaVisible(out)}</TableCell>
                         <TableCell className="text-center font-bold text-blue-600 text-xs whitespace-nowrap">{getGuiaVisible(out)}</TableCell>
-                        <TableCell className="text-left text-xs font-medium uppercase"><div className="truncate">{getClientVisible(out)}</div></TableCell>
+                        <TableCell className="text-left text-xs font-medium uppercase"><div className="whitespace-normal break-words leading-snug">{getClientVisible(out)}</div></TableCell>
                         <TableCell className="text-center text-xs whitespace-nowrap">{lotesCount}</TableCell>
                         <TableCell className="text-right font-black text-foreground whitespace-nowrap">{formatNum(prendas)}</TableCell>
                       </TableRow>
@@ -252,7 +252,7 @@ export function OutputsDetailedReport({ prodOutputs, sampleOutputs, dateFrom, da
           <div className="space-y-4">
             <h3 className="text-lg font-black text-foreground uppercase tracking-tight print:text-black px-2">Despachos de Muestras</h3>
             <div className="rounded-xl border border-border bg-card overflow-hidden shadow-2xl print:border-none print:shadow-none print:rounded-none">
-              <Table className="w-full table-fixed border-collapse tabular-nums [&_th]:border [&_th]:border-border [&_td]:border [&_td]:border-border [&_th]:px-3 [&_th]:py-3 [&_td]:px-3 [&_td]:py-2.5 [&_th]:align-middle [&_td]:align-middle print:[&_th]:border-black print:[&_td]:border-black">
+              <Table className="w-full min-w-[700px] print:min-w-0 table-fixed border-collapse tabular-nums [&_th]:border [&_th]:border-border [&_td]:border [&_td]:border-border [&_th]:px-3 [&_th]:py-3 [&_td]:px-3 [&_td]:py-2.5 [&_th]:align-middle [&_td]:align-middle print:[&_th]:border-black print:[&_td]:border-black">
                 <TableHeader className="bg-muted/50 print:bg-gray-100">
                   <TableRow>
                     <TableHead className="w-[14%] text-[10px] font-black uppercase text-center">Fecha</TableHead>
@@ -273,7 +273,7 @@ export function OutputsDetailedReport({ prodOutputs, sampleOutputs, dateFrom, da
                       <TableRow key={out.id}>
                         <TableCell className="text-center text-xs font-medium whitespace-nowrap">{getFechaVisible(out)}</TableCell>
                         <TableCell className="text-center font-bold text-blue-600 text-xs whitespace-nowrap">{getGuiaVisible(out)}</TableCell>
-                        <TableCell className="text-left text-xs font-medium uppercase"><div className="truncate">{getClientVisible(out)}</div></TableCell>
+                        <TableCell className="text-left text-xs font-medium uppercase"><div className="whitespace-normal break-words leading-snug">{getClientVisible(out)}</div></TableCell>
                         <TableCell className="text-center text-xs whitespace-nowrap">{lotesCount}</TableCell>
                         <TableCell className="text-right font-black text-primary whitespace-nowrap">{formatNum(prendas)}</TableCell>
                       </TableRow>

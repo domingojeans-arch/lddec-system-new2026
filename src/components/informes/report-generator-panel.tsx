@@ -539,7 +539,7 @@ export function ReportGeneratorPanel({ clients, onClientsUpdated }: ReportGenera
 
   return (
     <div className="space-y-10">
-      <div className="bg-card p-10 rounded-[2.5rem] border border-border shadow-premium space-y-8 print:hidden">
+      <div className="bg-card p-4 sm:p-6 md:p-10 rounded-2xl sm:rounded-[2.5rem] border border-border shadow-premium space-y-6 sm:space-y-8 print:hidden">
         <h2 className="text-2xl font-black uppercase tracking-tight">Filtros de Reporte</h2>
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
           <div className="space-y-2">
@@ -554,7 +554,7 @@ export function ReportGeneratorPanel({ clients, onClientsUpdated }: ReportGenera
 
           <div className="space-y-2">
             <Label className="text-[10px] font-black uppercase text-muted-foreground ml-1">2. Rango de Fechas</Label>
-            <div className="flex gap-2">
+            <div className="grid grid-cols-1 sm:flex gap-2">
               <Popover open={isFromOpen} onOpenChange={setIsFromOpen}>
                 <PopoverTrigger asChild>
                   <Button variant="outline" className="erp-input h-12 text-xs font-bold flex-1 justify-start px-3">
@@ -612,7 +612,7 @@ export function ReportGeneratorPanel({ clients, onClientsUpdated }: ReportGenera
           </div>
         </div>
         <div className="flex justify-end pt-4 border-t border-border/50">
-          <Button onClick={handleGenerate} disabled={loading} className="bg-primary hover:bg-primary/90 text-white font-black uppercase tracking-[0.2em] px-14 h-14 rounded-2xl shadow-xl shadow-primary/20 transition-all active:scale-95 group">
+          <Button onClick={handleGenerate} disabled={loading} className="w-full sm:w-auto bg-primary hover:bg-primary/90 text-white font-black uppercase tracking-[0.15em] sm:tracking-[0.2em] px-6 sm:px-14 min-h-[44px] h-12 sm:h-14 rounded-2xl shadow-xl shadow-primary/20 transition-all active:scale-95 group">
             {loading ? <Loader2 className="h-5 w-5 animate-spin mr-3" /> : <TrendingUp className="h-5 w-5 mr-3 group-hover:scale-110 transition-transform" />}
             Consultar y Generar
           </Button>

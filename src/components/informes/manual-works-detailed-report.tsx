@@ -96,9 +96,9 @@ export function ManualWorksDetailedReport({ manualWorks, dateFrom, dateTo }: Man
         }
       `}</style>
 
-      <div className="flex items-center justify-between border-b border-border pb-4 print-hidden">
-        <h2 className="text-xl font-black uppercase tracking-tight">Trazabilidad de Manualidades</h2>
-        <div className="flex gap-3">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-border pb-4 print-hidden">
+        <h2 className="text-lg sm:text-xl font-black uppercase tracking-tight">Trazabilidad de Manualidades</h2>
+        <div className="flex flex-wrap gap-2 sm:gap-3">
           <Button 
             variant="outline" 
             onClick={() => window.print()} 
@@ -160,7 +160,7 @@ export function ManualWorksDetailedReport({ manualWorks, dateFrom, dateTo }: Man
         </div>
 
         <div className="rounded-xl border border-border bg-card overflow-hidden shadow-2xl print:border-none print:shadow-none print:rounded-none">
-          <Table className="w-full table-fixed border-collapse tabular-nums [&_th]:border [&_th]:border-border [&_td]:border [&_td]:border-border [&_th]:px-3 [&_th]:py-3 [&_td]:px-3 [&_td]:py-2.5 [&_th]:align-middle [&_td]:align-middle print:[&_th]:border-black print:[&_td]:border-black">
+          <Table className="w-full min-w-[820px] print:min-w-0 table-fixed border-collapse tabular-nums [&_th]:border [&_th]:border-border [&_td]:border [&_td]:border-border [&_th]:px-3 [&_th]:py-3 [&_td]:px-3 [&_td]:py-2.5 [&_th]:align-middle [&_td]:align-middle print:[&_th]:border-black print:[&_td]:border-black">
             <TableHeader className="bg-muted/50 print:bg-gray-100">
               <TableRow>
                 <TableHead className="w-[11%] text-[10px] font-black uppercase text-center">Fecha</TableHead>
@@ -178,7 +178,7 @@ export function ManualWorksDetailedReport({ manualWorks, dateFrom, dateTo }: Man
                 return (
                   <TableRow key={idx}>
                     <TableCell className="text-center text-xs font-medium whitespace-nowrap">{dateStr}</TableCell>
-                    <TableCell className="text-left text-xs font-bold uppercase"><div className="truncate">{work.operarioNombre}</div></TableCell>
+                    <TableCell className="text-left text-xs font-bold uppercase"><div className="whitespace-normal break-words leading-snug">{work.operarioNombre}</div></TableCell>
                     <TableCell className="text-center font-black text-blue-600 text-xs whitespace-nowrap">{work.loteNumero}</TableCell>
                     <TableCell className="text-left">
                       <div className="flex flex-col">

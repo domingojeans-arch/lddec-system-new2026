@@ -181,9 +181,9 @@ export function BankMovementsReport({ accounts, transactions, dateFrom, dateTo }
         }
       `}</style>
 
-      <div className="flex items-center justify-between border-b border-border pb-4 print-hidden">
-        <h2 className="text-xl font-black uppercase tracking-tight">Movimientos de Bancos y Cajas</h2>
-        <div className="flex gap-3">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-border pb-4 print-hidden">
+        <h2 className="text-lg sm:text-xl font-black uppercase tracking-tight">Movimientos de Bancos y Cajas</h2>
+        <div className="flex flex-wrap gap-2 sm:gap-3">
           <Button onClick={handleExportExcel} variant="outline" className="border-emerald-600 text-emerald-600 hover:bg-emerald-50 font-bold h-11 px-6 rounded-xl gap-2">
             <FileSpreadsheet className="h-4 w-4" /> Exportar a Excel
           </Button>
@@ -226,7 +226,7 @@ export function BankMovementsReport({ accounts, transactions, dateFrom, dateTo }
             </div>
 
             <div className="rounded-xl border border-border bg-card overflow-hidden shadow-sm print:border-none print:shadow-none print:rounded-none">
-              <Table className="w-full table-fixed border-collapse tabular-nums [&_th]:border [&_th]:border-border [&_td]:border [&_td]:border-border [&_th]:px-3 [&_th]:py-3 [&_td]:px-3 [&_td]:py-2.5 [&_th]:align-middle [&_td]:align-middle print:[&_th]:border-black print:[&_td]:border-black">
+              <Table className="w-full min-w-[700px] print:min-w-0 table-fixed border-collapse tabular-nums [&_th]:border [&_th]:border-border [&_td]:border [&_td]:border-border [&_th]:px-3 [&_th]:py-3 [&_td]:px-3 [&_td]:py-2.5 [&_th]:align-middle [&_td]:align-middle print:[&_th]:border-black print:[&_td]:border-black">
                 <TableHeader className="bg-muted/50 print:bg-gray-100">
                   <TableRow>
                     <TableHead className="w-[12%] text-[10px] font-black uppercase text-center">Fecha</TableHead>
@@ -246,7 +246,7 @@ export function BankMovementsReport({ accounts, transactions, dateFrom, dateTo }
                   {acc.history.map((tx: any, idx: number) => (
                     <TableRow key={idx}>
                       <TableCell className="text-center text-xs whitespace-nowrap">{tx.dateStr}</TableCell>
-                      <TableCell className="text-left text-xs uppercase"><div className="truncate">{tx.concepto}</div></TableCell>
+                      <TableCell className="text-left text-xs uppercase"><div className="whitespace-normal break-words leading-snug">{tx.concepto}</div></TableCell>
                       <TableCell className="text-right text-xs text-emerald-600 whitespace-nowrap">{tx.debe > 0 ? formatCurrency(tx.debe) : ""}</TableCell>
                       <TableCell className="text-right text-xs text-red-500 whitespace-nowrap">{tx.haber > 0 ? formatCurrency(tx.haber) : ""}</TableCell>
                       <TableCell className="text-right text-xs font-bold whitespace-nowrap">{formatCurrency(tx.saldo)}</TableCell>

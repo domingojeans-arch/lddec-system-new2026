@@ -52,8 +52,8 @@ export function OperatorPayoutReport({ manualWorks, dateFrom, dateTo, selectedOp
   };
 
   const SortIcon = ({ colKey }: { colKey: string }) => {
-    if (sortKey !== colKey) return <ChevronsUpDown className="h-3 w-3 ml-1 opacity-30" />;
-    return sortDir === "asc" ? <ArrowUp className="h-3 w-3 ml-1 text-primary" /> : <ArrowDown className="h-3 w-3 ml-1 text-primary" />;
+    if (sortKey !== colKey) return <ChevronsUpDown data-pdf-ignore="true" className="h-3 w-3 ml-1 opacity-30 print:hidden" />;
+    return sortDir === "asc" ? <ArrowUp data-pdf-ignore="true" className="h-3 w-3 ml-1 text-primary print:hidden" /> : <ArrowDown data-pdf-ignore="true" className="h-3 w-3 ml-1 text-primary print:hidden" />;
   };
 
   const filteredData = useMemo(() => {
@@ -133,9 +133,9 @@ export function OperatorPayoutReport({ manualWorks, dateFrom, dateTo, selectedOp
         }
       `}</style>
 
-      <div className="flex items-center justify-between border-b border-border pb-4 print-hidden">
-        <h2 className="text-xl font-black uppercase tracking-tight">Liquidación de Operarios</h2>
-        <div className="flex gap-3">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-border pb-4 print-hidden">
+        <h2 className="text-lg sm:text-xl font-black uppercase tracking-tight">Liquidación de Operarios</h2>
+        <div className="flex flex-wrap gap-2 sm:gap-3">
           <Button 
             variant="outline" 
             onClick={() => window.print()} 
@@ -169,7 +169,7 @@ export function OperatorPayoutReport({ manualWorks, dateFrom, dateTo, selectedOp
         </div>
 
         <div className="rounded-xl border border-border bg-card overflow-hidden shadow-2xl print:border-none print:shadow-none print:rounded-none">
-          <Table className="w-full table-fixed border-collapse tabular-nums [&_th]:border [&_th]:border-border [&_td]:border [&_td]:border-border [&_th]:px-3 [&_th]:py-3 [&_td]:px-3 [&_td]:py-2.5 [&_th]:align-middle [&_td]:align-middle print:[&_th]:border-black print:[&_td]:border-black">
+          <Table className="w-full min-w-[980px] print:min-w-0 table-fixed border-collapse tabular-nums [&_th]:border [&_th]:border-border [&_td]:border [&_td]:border-border [&_th]:px-3 [&_th]:py-3 [&_td]:px-3 [&_td]:py-2.5 [&_th]:align-middle [&_td]:align-middle print:[&_th]:border-black print:[&_td]:border-black">
             <TableHeader className="bg-muted/50 print:bg-gray-100">
               <TableRow>
                 <TableHead className="w-[5%] text-[10px] font-black uppercase text-center">#</TableHead>
@@ -203,9 +203,9 @@ export function OperatorPayoutReport({ manualWorks, dateFrom, dateTo, selectedOp
                   <TableRow key={idx}>
                     <TableCell className="text-center text-[10px] font-black text-muted-foreground whitespace-nowrap">{idx + 1}</TableCell>
                     <TableCell className="text-center text-xs font-medium whitespace-nowrap">{date ? date.toLocaleDateString('es-EC') : "---"}</TableCell>
-                    <TableCell className="text-left text-xs font-bold uppercase"><div className="truncate">{w.clienteNombre || "Socio"}</div></TableCell>
+                    <TableCell className="text-left text-xs font-bold uppercase"><div className="whitespace-normal break-words leading-snug">{w.clienteNombre || "Socio"}</div></TableCell>
                     <TableCell className="text-center font-black text-blue-600 text-xs whitespace-nowrap">{w.loteNumero}</TableCell>
-                    <TableCell className="text-left text-xs font-medium uppercase"><div className="truncate">{w.proceso}</div></TableCell>
+                    <TableCell className="text-left text-xs font-medium uppercase"><div className="whitespace-normal break-words leading-snug">{w.proceso}</div></TableCell>
                     <TableCell className="text-right font-bold text-xs text-muted-foreground whitespace-nowrap">
                       {formatCurrency(w.precioUnitario || 0)}
                     </TableCell>

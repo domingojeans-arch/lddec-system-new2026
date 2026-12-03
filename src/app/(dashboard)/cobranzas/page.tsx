@@ -784,7 +784,7 @@ export default function CobranzasPage() {
         {isReadOnly && <Badge className="bg-amber-500 text-white border-none font-bold uppercase text-[10px] px-3 mt-2">Modo Solo Lectura</Badge>}
       </div>
 
-      <div className="bg-card p-8 rounded-[2.5rem] border border-border shadow-premium space-y-8">
+      <div className="bg-card p-4 sm:p-6 md:p-8 rounded-2xl sm:rounded-[2.5rem] border border-border shadow-premium space-y-6 sm:space-y-8">
         <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
           <div className="space-y-2">
             <Label className="text-[10px] font-black uppercase ml-1">Socio Industrial</Label>
@@ -795,7 +795,7 @@ export default function CobranzasPage() {
                   <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50 text-primary" />
                 </Button>
               </PopoverTrigger>
-              <PopoverContent className="w-[300px] p-4 rounded-2xl bg-card border border-border shadow-2xl space-y-3 z-[100]" align="start">
+              <PopoverContent className="w-[min(300px,calc(100vw-2rem))] p-4 rounded-2xl bg-card border border-border shadow-2xl space-y-3 z-[100]" align="start">
                 <Input
                   placeholder="Buscar socio..."
                   value={clientSearchQuery}
@@ -909,25 +909,25 @@ export default function CobranzasPage() {
           </div>
         )}
 
-        <div className="flex flex-wrap items-center justify-end pt-4 border-t border-border/50 gap-3">
+        <div className="grid grid-cols-1 sm:flex sm:flex-wrap sm:items-center sm:justify-end pt-4 border-t border-border/50 gap-2.5 sm:gap-3">
           {currentClient && !isReadOnly && (
             <>
               <Button
                 type="button"
                 variant="outline"
                 onClick={() => setIsNotaCreditoModalOpen(true)}
-                className="border-purple-300 dark:border-purple-800 text-purple-700 dark:text-purple-300 hover:bg-purple-50 dark:hover:bg-purple-950/40 font-black uppercase text-xs tracking-wider h-14 px-5 rounded-2xl gap-2 shadow-sm"
+                className="w-full sm:w-auto border-purple-300 dark:border-purple-800 text-purple-700 dark:text-purple-300 hover:bg-purple-50 dark:hover:bg-purple-950/40 font-black uppercase text-xs tracking-wider min-h-[44px] h-12 sm:h-14 px-4 sm:px-5 rounded-2xl gap-2 shadow-sm"
               >
-                <FileMinus className="h-4 w-4" />
+                <FileMinus className="h-4 w-4 shrink-0" />
                 Nueva Nota de Crédito
               </Button>
               <Button
                 type="button"
                 variant="outline"
                 onClick={() => setIsManageNCModalOpen(true)}
-                className="border-red-400 dark:border-red-800 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 font-black uppercase text-xs tracking-wider h-14 px-5 rounded-2xl gap-2 shadow-sm"
+                className="w-full sm:w-auto border-red-400 dark:border-red-800 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 font-black uppercase text-xs tracking-wider min-h-[44px] h-12 sm:h-14 px-4 sm:px-5 rounded-2xl gap-2 shadow-sm"
               >
-                <Trash2 className="h-4 w-4 text-red-500" />
+                <Trash2 className="h-4 w-4 shrink-0 text-red-500" />
                 Ver / Eliminar N/C ({allCreditNotes.length})
               </Button>
             </>
@@ -937,28 +937,28 @@ export default function CobranzasPage() {
               <Button 
                 type="button"
                 onClick={() => setIsPagoCascadaModalOpen(true)}
-                className="bg-emerald-600 hover:bg-emerald-700 text-white font-black uppercase text-xs tracking-wider h-14 px-6 rounded-2xl gap-2 shadow-lg shadow-emerald-600/20 active:scale-95 transition-all"
+                className="w-full sm:w-auto bg-emerald-600 hover:bg-emerald-700 text-white font-black uppercase text-xs tracking-wider min-h-[44px] h-12 sm:h-14 px-4 sm:px-6 rounded-2xl gap-2 shadow-lg shadow-emerald-600/20 active:scale-95 transition-all"
                 title="Cobrar automáticamente facturas pendientes desde la más antigua (FIFO)"
               >
-                <Sparkles className="h-4 w-4" />
+                <Sparkles className="h-4 w-4 shrink-0" />
                 Cobro Cascada (FIFO)
               </Button>
               <Button 
                 type="button"
                 variant="outline"
                 onClick={() => setIsResetModalOpen(true)}
-                className="border-amber-400 dark:border-amber-700 text-amber-700 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/30 font-black uppercase text-xs tracking-wider h-14 px-6 rounded-2xl gap-2 shadow-sm"
+                className="w-full sm:w-auto border-amber-400 dark:border-amber-700 text-amber-700 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/30 font-black uppercase text-xs tracking-wider min-h-[44px] h-12 sm:h-14 px-4 sm:px-6 rounded-2xl gap-2 shadow-sm"
               >
-                <RotateCcw className="h-4 w-4" />
+                <RotateCcw className="h-4 w-4 shrink-0" />
                 Reiniciar Cobros por Mes
               </Button>
             </>
           )}
           <Button 
             onClick={handleGenerateClick}
-            className="bg-primary hover:bg-primary/90 text-white font-black uppercase h-14 px-14 rounded-2xl shadow-xl shadow-primary/20 transition-all active:scale-95 group"
+            className="w-full sm:w-auto bg-primary hover:bg-primary/90 text-white font-black uppercase min-h-[44px] h-12 sm:h-14 px-6 sm:px-14 rounded-2xl shadow-xl shadow-primary/20 transition-all active:scale-95 group"
           >
-            <TrendingUp className="h-5 w-5 mr-3 group-hover:scale-110 transition-transform" />
+            <TrendingUp className="h-5 w-5 mr-2 sm:mr-3 shrink-0 group-hover:scale-110 transition-transform" />
             GENERAR
           </Button>
         </div>
@@ -975,7 +975,7 @@ export default function CobranzasPage() {
         </div>
       )}
 
-      <div className="bg-card p-10 rounded-[3rem] border border-border shadow-premium space-y-8">
+      <div className="bg-card p-4 sm:p-6 md:p-10 rounded-2xl sm:rounded-[3rem] border border-border shadow-premium space-y-6 sm:space-y-8">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-border/50 pb-5">
           <div className="flex flex-wrap items-center gap-4">
             <h4 className="text-2xl font-black uppercase tracking-tight flex items-center gap-3">
@@ -1011,15 +1011,15 @@ export default function CobranzasPage() {
               </Button>
             )}
             {currentClient && !isReadOnly && (
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
                 {isAdmin && (
                   <Button
                     type="button"
                     onClick={() => setIsPagoCascadaModalOpen(true)}
-                    className="bg-emerald-600 hover:bg-emerald-700 text-white font-black uppercase text-xs tracking-wider h-11 px-4 rounded-2xl gap-2 shadow-sm"
+                    className="flex-1 sm:flex-none bg-emerald-600 hover:bg-emerald-700 text-white font-black uppercase text-xs tracking-wider min-h-[44px] h-11 px-4 rounded-2xl gap-2 shadow-sm"
                     title="Cobrar automáticamente facturas pendientes desde la más antigua (FIFO)"
                   >
-                    <Sparkles className="h-4 w-4" />
+                    <Sparkles className="h-4 w-4 shrink-0" />
                     Cobro Cascada (FIFO)
                   </Button>
                 )}
@@ -1027,19 +1027,19 @@ export default function CobranzasPage() {
                   type="button"
                   variant="outline"
                   onClick={() => setIsNotaCreditoModalOpen(true)}
-                  className="border-purple-300 dark:border-purple-800 text-purple-700 dark:text-purple-300 hover:bg-purple-50 dark:hover:bg-purple-950/40 font-black uppercase text-xs tracking-wider h-11 px-5 rounded-2xl gap-2 shadow-sm"
+                  className="flex-1 sm:flex-none border-purple-300 dark:border-purple-800 text-purple-700 dark:text-purple-300 hover:bg-purple-50 dark:hover:bg-purple-950/40 font-black uppercase text-xs tracking-wider min-h-[44px] h-11 px-4 sm:px-5 rounded-2xl gap-2 shadow-sm"
                 >
-                  <FileMinus className="h-4 w-4" />
+                  <FileMinus className="h-4 w-4 shrink-0" />
                   Nueva N/C
                 </Button>
                 <Button
                   type="button"
                   variant="outline"
                   onClick={() => setIsManageNCModalOpen(true)}
-                  className="border-red-300 dark:border-red-800 text-red-700 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 font-black uppercase text-xs tracking-wider h-11 px-4 rounded-2xl gap-2 shadow-sm"
+                  className="flex-1 sm:flex-none border-red-300 dark:border-red-800 text-red-700 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 font-black uppercase text-xs tracking-wider min-h-[44px] h-11 px-4 rounded-2xl gap-2 shadow-sm"
                   title="Ver y eliminar notas de crédito"
                 >
-                  <Trash2 className="h-4 w-4 text-red-500" />
+                  <Trash2 className="h-4 w-4 shrink-0 text-red-500" />
                   Eliminar N/C ({allCreditNotes.length})
                 </Button>
               </div>
@@ -1140,7 +1140,7 @@ export default function CobranzasPage() {
 
       {/* SECCIÓN DE NOTAS DE CRÉDITO REGISTRADAS DEL SOCIO */}
       {selectedClientId && (
-        <div className="bg-card p-8 rounded-[2.5rem] border border-border shadow-premium space-y-6 animate-in fade-in">
+        <div className="bg-card p-4 sm:p-6 md:p-8 rounded-2xl sm:rounded-[2.5rem] border border-border shadow-premium space-y-6 animate-in fade-in">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border/50 pb-4">
             <div className="flex items-center gap-3">
               <div className="h-10 w-10 rounded-xl bg-purple-500/10 text-purple-600 flex items-center justify-center font-bold">
@@ -1230,7 +1230,7 @@ export default function CobranzasPage() {
 
       {!isReadOnly && isGenerated && selectedInvoices.length > 0 && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
-          <div className="lg:col-span-9 bg-card p-10 rounded-[3rem] border border-border shadow-premium">
+          <div className="lg:col-span-9 bg-card p-4 sm:p-6 md:p-10 rounded-2xl sm:rounded-[3rem] border border-border shadow-premium">
             <CobranzaForm 
               lines={paymentLines} 
               onAddLine={handleAddLine} 

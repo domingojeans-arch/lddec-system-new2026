@@ -1532,7 +1532,7 @@ export default function HistorialPage() {
                   <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50 text-primary" />
                 </Button>
               </PopoverTrigger>
-              <PopoverContent className="w-[300px] p-4 rounded-2xl bg-card border border-border shadow-2xl space-y-3 z-[100]" align="start">
+              <PopoverContent className="w-[min(300px,calc(100vw-2rem))] p-4 rounded-2xl bg-card border border-border shadow-2xl space-y-3 z-[100]" align="start">
                 <Input
                   placeholder="Buscar socio..."
                   value={clientSearchQuery}

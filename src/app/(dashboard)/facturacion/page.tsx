@@ -549,17 +549,17 @@ export default function FacturacionPage() {
       {!isReadOnly && (
         <div className="max-w-[1600px] mx-auto">
           <Tabs value={activeMode} onValueChange={setActiveMode} className="w-full">
-            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 mb-10">
-              <TabsList className="bg-muted/30 border border-border p-1 h-14 w-fit rounded-2xl gap-2">
-                <TabsTrigger value="individual" className="px-10 h-full rounded-xl data-[state=active]:bg-primary data-[state=active]:text-white font-black text-[10px] uppercase tracking-widest transition-all">Facturar Individual</TabsTrigger>
-                <TabsTrigger value="muestras" className="px-10 h-full rounded-xl data-[state=active]:bg-primary data-[state=active]:text-white font-black text-[10px] uppercase tracking-widest transition-all">Facturar Muestras</TabsTrigger>
+            <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3 sm:gap-4 mb-6 sm:mb-10">
+              <TabsList className="bg-muted/30 border border-border p-1.5 h-auto lg:h-14 w-full lg:w-fit rounded-2xl grid grid-cols-1 sm:grid-cols-2 lg:inline-flex gap-1.5 sm:gap-2">
+                <TabsTrigger value="individual" className="w-full lg:w-auto min-h-[44px] px-4 lg:px-10 py-2.5 lg:py-0 lg:h-full rounded-xl data-[state=active]:bg-primary data-[state=active]:text-white font-black text-[11px] lg:text-[10px] uppercase tracking-wider lg:tracking-widest transition-all whitespace-normal text-center">Facturar Individual</TabsTrigger>
+                <TabsTrigger value="muestras" className="w-full lg:w-auto min-h-[44px] px-4 lg:px-10 py-2.5 lg:py-0 lg:h-full rounded-xl data-[state=active]:bg-primary data-[state=active]:text-white font-black text-[11px] lg:text-[10px] uppercase tracking-wider lg:tracking-widest transition-all whitespace-normal text-center">Facturar Muestras</TabsTrigger>
                 {canViewIncomplete && (
                   <TabsTrigger 
                     value="incompletos" 
-                    className="px-8 h-full rounded-xl data-[state=active]:bg-primary data-[state=active]:text-white font-black text-[10px] uppercase tracking-widest transition-all gap-2"
+                    className="w-full sm:col-span-2 lg:col-span-1 lg:w-auto min-h-[44px] px-4 lg:px-8 py-2.5 lg:py-0 lg:h-full rounded-xl data-[state=active]:bg-primary data-[state=active]:text-white font-black text-[11px] lg:text-[10px] uppercase tracking-wider lg:tracking-widest transition-all gap-2 whitespace-normal text-center leading-tight"
                   >
-                    <Truck className="h-4 w-4" />
-                    Despachos Incompletos / Por Facturar
+                    <Truck className="h-4 w-4 shrink-0" />
+                    <span>Despachos Incompletos / Por Facturar</span>
                   </TabsTrigger>
                 )}
               </TabsList>
@@ -569,9 +569,9 @@ export default function FacturacionPage() {
                   type="button"
                   variant="outline"
                   onClick={() => setIsReopenModalOpen(true)}
-                  className="h-14 px-6 rounded-2xl border-amber-500/30 bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-400 font-black text-[10px] uppercase tracking-widest gap-2 shadow-sm"
+                  className="w-full lg:w-auto min-h-[44px] h-12 lg:h-14 px-4 lg:px-6 rounded-2xl border-amber-500/30 bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-400 font-black text-[10px] uppercase tracking-wider lg:tracking-widest gap-2 shadow-sm"
                 >
-                  <RotateCcw className="h-4 w-4" />
+                  <RotateCcw className="h-4 w-4 shrink-0" />
                   Reabrir Ingreso Cerrado
                 </Button>
               )}
@@ -588,16 +588,16 @@ export default function FacturacionPage() {
       )}
 
       {activeMode !== "incompletos" && (
-        <div className="max-w-[1600px] mx-auto pt-16 border-t border-border">
-          <Card className="rounded-[2.5rem] border border-border shadow-premium overflow-hidden bg-card">
-            <div className="p-10 space-y-10">
+        <div className="max-w-[1600px] mx-auto pt-10 sm:pt-16 border-t border-border">
+          <Card className="rounded-2xl sm:rounded-[2.5rem] border border-border shadow-premium overflow-hidden bg-card">
+            <div className="p-4 sm:p-6 md:p-10 space-y-6 sm:space-y-10">
               <div className="flex flex-col xl:flex-row xl:items-end justify-between gap-6">
-                <div className="flex items-center gap-4">
-                  <div className="h-14 w-14 bg-primary/10 rounded-2xl flex items-center justify-center text-primary"><List className="h-7 w-7" /></div>
-                  <div><h3 className="text-3xl font-black text-foreground tracking-tight uppercase">Historial de Facturas</h3></div>
+                <div className="flex items-center gap-3 sm:gap-4">
+                  <div className="h-12 w-12 sm:h-14 sm:w-14 bg-primary/10 rounded-2xl flex items-center justify-center text-primary shrink-0"><List className="h-6 w-6 sm:h-7 sm:w-7" /></div>
+                  <div><h3 className="text-xl sm:text-3xl font-black text-foreground tracking-tight uppercase">Historial de Facturas</h3></div>
                 </div>
                 
-                <div className="flex flex-col md:flex-row items-end gap-4">
+                <div className="flex flex-col md:flex-row items-stretch md:items-end gap-3 sm:gap-4">
                   <div className="space-y-2">
                     <span className="text-[10px] font-black uppercase text-muted-foreground ml-1">Desde</span>
                     <Popover>
@@ -638,12 +638,12 @@ export default function FacturacionPage() {
                 </div>
               </div>
               
-              <div className="bg-primary/5 p-6 rounded-3xl border border-primary/20 flex items-center justify-between">
+              <div className="bg-primary/5 p-4 sm:p-6 rounded-2xl sm:rounded-3xl border border-primary/20 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
-                  <div className="h-10 w-10 bg-primary/20 rounded-xl flex items-center justify-center"><DollarSign className="h-5 w-5 text-primary" /></div>
+                  <div className="h-10 w-10 bg-primary/20 rounded-xl flex items-center justify-center shrink-0"><DollarSign className="h-5 w-5 text-primary" /></div>
                   <p className="text-xs font-black text-primary uppercase tracking-widest">Total Facturado (Rango)</p>
                 </div>
-                <p className="text-3xl font-black text-primary">${totalFacturadoRango.toFixed(2)}</p>
+                <p className="text-2xl sm:text-3xl font-black text-primary">${totalFacturadoRango.toFixed(2)}</p>
               </div>
               <InvoiceTable 
                 invoices={filteredInvoices} 
@@ -667,9 +667,9 @@ export default function FacturacionPage() {
           setViewingInvoice(null);
         }
       }}>
-        <DialogContent className="sm:max-w-[1000px] bg-card border-border text-foreground p-0 overflow-hidden rounded-[2.5rem] shadow-premium-lg">
-          <div className="max-h-[85vh] overflow-y-auto p-12">
-            <DialogHeader className="mb-10 border-b border-border pb-6"><DialogTitle className="text-4xl font-black uppercase tracking-tight">Detalle de Factura</DialogTitle></DialogHeader>
+        <DialogContent className="sm:max-w-[1000px] bg-card border-border text-foreground p-0 overflow-hidden rounded-2xl sm:rounded-[2.5rem] shadow-premium-lg">
+          <div className="max-h-[85dvh] overflow-y-auto p-4 sm:p-8 md:p-12">
+            <DialogHeader className="mb-6 sm:mb-10 border-b border-border pb-4 sm:pb-6 pr-10"><DialogTitle className="text-2xl sm:text-4xl font-black uppercase tracking-tight">Detalle de Factura</DialogTitle></DialogHeader>
             {viewingInvoice && <InvoiceDetail invoice={viewingInvoice} />}
           </div>
         </DialogContent>
@@ -683,7 +683,7 @@ export default function FacturacionPage() {
           setEditingInvoice(null);
         }
       }}>
-        <SheetContent side="right" className="w-full sm:max-w-[800px] overflow-y-auto bg-card border-l border-border p-10">
+        <SheetContent side="right" className="w-full sm:max-w-[800px] overflow-y-auto bg-card border-l border-border p-4 sm:p-8 md:p-10">
           <SheetHeader className="mb-10">
             <SheetTitle className="text-3xl font-black uppercase tracking-tight">Editar Factura</SheetTitle>
             <SheetDescription className="text-xs font-bold uppercase tracking-widest">

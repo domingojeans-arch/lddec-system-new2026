@@ -480,8 +480,8 @@ export function GroupedSamplesForm({ clients, onSubmit, onCancel, isSubmitting =
             </div>
           </div>
 
-          <div className="flex flex-wrap justify-end items-center gap-4 pt-10 mt-auto border-t border-border">
-            <Button type="button" variant="ghost" onClick={onCancel} className="h-14 px-8 rounded-2xl font-black uppercase text-[10px] tracking-widest text-muted-foreground hover:bg-muted transition-all">
+          <div className="flex flex-col-reverse sm:flex-row sm:flex-wrap sm:justify-end sm:items-center gap-3 sm:gap-4 pt-6 sm:pt-10 mt-auto border-t border-border">
+            <Button type="button" variant="ghost" onClick={onCancel} className="w-full sm:w-auto min-h-[44px] h-12 sm:h-14 px-4 sm:px-8 rounded-2xl font-black uppercase text-[10px] tracking-widest text-muted-foreground hover:bg-muted transition-all">
               <X className="h-4 w-4 mr-2" /> Cancelar
             </Button>
 
@@ -491,9 +491,9 @@ export function GroupedSamplesForm({ clients, onSubmit, onCancel, isSubmitting =
                 variant="outline"
                 onClick={() => setIsReopenModalOpen(true)}
                 disabled={isSubmitting || isClosing}
-                className="border-amber-500/30 bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-400 h-14 px-6 rounded-2xl font-black uppercase text-[10px] tracking-widest transition-all flex items-center gap-2"
+                className="w-full sm:w-auto min-h-[44px] border-amber-500/30 bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-400 h-12 sm:h-14 px-4 sm:px-6 rounded-2xl font-black uppercase text-[10px] tracking-widest transition-all flex items-center justify-center gap-2"
               >
-                <RotateCcw className="h-4 w-4" />
+                <RotateCcw className="h-4 w-4 shrink-0" />
                 Reabrir Ingreso Cerrado
               </Button>
             )}
@@ -503,9 +503,9 @@ export function GroupedSamplesForm({ clients, onSubmit, onCancel, isSubmitting =
                 type="button"
                 onClick={() => setIsCloseModalOpen(true)}
                 disabled={isSubmitting || isClosing}
-                className="bg-amber-600 hover:bg-amber-700 text-white h-14 px-8 rounded-2xl font-black uppercase text-[10px] tracking-[0.15em] shadow-xl shadow-amber-600/20 transition-all active:scale-95 flex items-center gap-2"
+                className="w-full sm:w-auto min-h-[44px] bg-amber-600 hover:bg-amber-700 text-white h-12 sm:h-14 px-4 sm:px-8 rounded-2xl font-black uppercase text-[10px] tracking-[0.15em] shadow-xl shadow-amber-600/20 transition-all active:scale-95 flex items-center justify-center gap-2"
               >
-                <FileX className="h-4 w-4" />
+                <FileX className="h-4 w-4 shrink-0" />
                 Cerrar sin facturar
               </Button>
             )}
@@ -513,7 +513,7 @@ export function GroupedSamplesForm({ clients, onSubmit, onCancel, isSubmitting =
             <Button 
               type="submit" 
               disabled={selectedEntryIds.length === 0 || isSubmitting || isClosing} 
-              className="bg-primary hover:bg-primary/90 text-white h-14 px-12 rounded-2xl font-black uppercase text-[10px] tracking-[0.2em] shadow-2xl shadow-primary/20 transition-all active:scale-95 disabled:opacity-30"
+              className="w-full sm:w-auto min-h-[44px] bg-primary hover:bg-primary/90 text-white h-12 sm:h-14 px-6 sm:px-12 rounded-2xl font-black uppercase text-[10px] tracking-[0.2em] shadow-2xl shadow-primary/20 transition-all active:scale-95 disabled:opacity-30"
             >
               {isSubmitting ? (
                 <>

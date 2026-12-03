@@ -32,13 +32,14 @@ export function MobileHeader() {
 
   return (
     <>
-      <header className="w-full bg-card border-b border-border h-16 px-4 flex items-center justify-between sticky top-0 z-50 shadow-sm transition-colors duration-300">
-        <Link href="/dashboard" className="flex items-center gap-2">
+      <header className="w-full bg-card border-b border-border pt-safe sticky top-0 z-50 shadow-sm transition-colors duration-300">
+        <div className="min-h-[64px] px-4 flex items-center justify-between">
+        <Link href="/dashboard" className="flex items-center gap-2 min-h-[44px]">
           <Image src="/logo-lddec.png" alt="Logo" width={24} height={24} />
           <span className="font-black text-lg tracking-tighter text-foreground uppercase">LDDEC</span>
         </Link>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2">
           <div className="hidden sm:flex flex-col items-end">
             <span className="text-[10px] font-black uppercase text-foreground">{user?.displayName}</span>
             <Badge className="bg-primary/10 text-primary border-none text-[8px] font-black px-2 h-4 uppercase tracking-widest">
@@ -50,16 +51,20 @@ export function MobileHeader() {
             variant="ghost" 
             size="icon" 
             onClick={toggleTheme}
-            className="text-muted-foreground h-9 w-9 rounded-full"
+            className="text-muted-foreground h-11 w-11 min-h-[44px] min-w-[44px] rounded-full"
           >
-            {mounted && (theme === "dark" ? <Sun className="h-4.5 w-4.5" /> : <Moon className="h-4.5 w-4.5" />)}
+            {mounted && (theme === "dark" ? <Sun className="h-5 w-5" /> : <Moon className="h-5 w-5" />)}
           </Button>
 
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <div className="h-9 w-9 rounded-full border border-border bg-primary/5 flex items-center justify-center cursor-pointer">
-                <User className="h-4.5 w-4.5 text-primary" />
-              </div>
+              <button
+                type="button"
+                aria-label="Menú de usuario"
+                className="h-11 w-11 min-h-[44px] min-w-[44px] rounded-full border border-border bg-primary/5 flex items-center justify-center cursor-pointer"
+              >
+                <User className="h-5 w-5 text-primary" />
+              </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="rounded-2xl mt-2 w-48 p-2">
               <div className="px-3 py-2 border-b mb-2">
@@ -82,6 +87,7 @@ export function MobileHeader() {
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
+        </div>
         </div>
       </header>
 

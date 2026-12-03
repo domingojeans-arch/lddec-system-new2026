@@ -436,8 +436,8 @@ export function PagoCascadaModal({
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-w-5xl rounded-[2.5rem] p-0 overflow-hidden border-border bg-card shadow-2xl">
-        <DialogHeader className="p-8 border-b border-border bg-gradient-to-r from-emerald-600/10 via-primary/5 to-transparent">
+      <DialogContent className="max-w-5xl rounded-2xl sm:rounded-[2.5rem] p-0 max-h-[92dvh] flex flex-col overflow-hidden border-border bg-card shadow-2xl">
+        <DialogHeader className="p-4 sm:p-8 pr-14 sm:pr-14 border-b border-border bg-gradient-to-r from-emerald-600/10 via-primary/5 to-transparent shrink-0">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="flex items-center gap-3.5">
               <div className="h-12 w-12 rounded-2xl bg-emerald-600 text-white flex items-center justify-center shadow-lg shadow-emerald-600/20">
@@ -471,7 +471,7 @@ export function PagoCascadaModal({
           </div>
         </DialogHeader>
 
-        <div className="p-8 space-y-8 max-h-[68vh] overflow-y-auto">
+        <div className="p-4 sm:p-8 space-y-6 sm:space-y-8 flex-1 min-h-0 overflow-y-auto">
           {/* Grupo Familiar si aplica */}
           {familyGroup.length > 1 && (
             <div className="p-4 bg-primary/5 border border-primary/20 rounded-2xl flex flex-wrap items-center justify-between gap-4">

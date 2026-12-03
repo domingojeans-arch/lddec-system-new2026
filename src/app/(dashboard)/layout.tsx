@@ -65,7 +65,7 @@ function DashboardContent({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="flex flex-col min-h-screen w-full bg-background pb-20 md:pb-0">
+    <div className="flex flex-col min-h-[100dvh] w-full bg-background pb-[calc(5rem+env(safe-area-inset-bottom,0px))] md:pb-0 overflow-x-clip">
       <div className="hidden md:block">
         <DashboardSidebar />
       </div>
@@ -74,7 +74,7 @@ function DashboardContent({ children }: { children: React.ReactNode }) {
         <MobileHeader />
       </div>
 
-      <main className="flex-1 p-4 md:p-8 lg:p-12 max-w-[1800px] mx-auto w-full animate-in fade-in duration-700">
+      <main className="flex-1 min-w-0 p-3 sm:p-4 md:p-8 lg:p-12 max-w-[1800px] mx-auto w-full animate-in fade-in duration-700">
         {children}
       </main>
 

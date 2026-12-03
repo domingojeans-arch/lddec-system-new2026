@@ -61,31 +61,32 @@ export function MobileNav() {
   const otherModules = allowedItems.slice(mainItemsLimit);
 
   return (
-    <nav className="fixed bottom-0 left-0 right-0 z-50 bg-card border-t border-border h-16 flex items-center justify-around px-2 shadow-[0_-4px_10px_rgba(0,0,0,0.03)] pb-safe">
+    <nav className="fixed bottom-0 left-0 right-0 z-50 bg-card border-t border-border pb-safe shadow-[0_-4px_10px_rgba(0,0,0,0.03)]">
+      <div className="min-h-[64px] flex items-center justify-around px-1">
       {mainItems.map((item) => (
         <Link 
           key={item.path} 
           href={item.path}
           className={cn(
-            "flex flex-col items-center justify-center gap-1 w-full h-full transition-all",
+            "flex flex-col items-center justify-center gap-1 flex-1 min-w-0 min-h-[48px] px-1 py-1.5 transition-all",
             isActive(item.path) ? "text-primary" : "text-muted-foreground"
           )}
         >
-          <item.icon className={cn("h-5 w-5", isActive(item.path) && "fill-primary/10")} />
-          <span className="text-[10px] font-bold uppercase tracking-tight">{item.title}</span>
+          <item.icon className={cn("h-5 w-5 shrink-0", isActive(item.path) && "fill-primary/10")} />
+          <span className="text-[10px] font-bold uppercase tracking-tight truncate max-w-full">{item.title}</span>
         </Link>
       ))}
 
       {otherModules.length > 0 && (
         <Sheet>
           <SheetTrigger asChild>
-            <button className="flex flex-col items-center justify-center gap-1 w-full h-full text-muted-foreground">
-              <MoreHorizontal className="h-5 w-5" />
+            <button type="button" className="flex flex-col items-center justify-center gap-1 flex-1 min-w-0 min-h-[48px] px-1 py-1.5 text-muted-foreground">
+              <MoreHorizontal className="h-5 w-5 shrink-0" />
               <span className="text-[10px] font-bold uppercase tracking-tight">Más</span>
             </button>
           </SheetTrigger>
-          <SheetContent side="bottom" className="h-[80vh] rounded-t-[32px] p-0 border-t-0 shadow-2xl">
-            <div className="p-8 space-y-8 h-full flex flex-col">
+          <SheetContent side="bottom" className="h-[80dvh] rounded-t-[28px] p-0 border-t-0 shadow-2xl pb-safe">
+            <div className="p-5 sm:p-8 space-y-6 h-full flex flex-col">
               <SheetHeader className="border-b border-border pb-6 pt-2">
                 <SheetTitle className="text-2xl font-black uppercase tracking-tight text-foreground">Panel de Navegación</SheetTitle>
               </SheetHeader>
@@ -119,6 +120,7 @@ export function MobileNav() {
           </SheetContent>
         </Sheet>
       )}
+      </div>
     </nav>
   );
 }

@@ -218,8 +218,8 @@ export function CrearNotaCreditoModal({
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && !isSubmitting && onClose()}>
-      <DialogContent className="max-w-xl rounded-[2.5rem] p-0 overflow-hidden border-border bg-card shadow-2xl">
-        <DialogHeader className="p-8 border-b border-border bg-purple-500/5">
+      <DialogContent className="max-w-xl rounded-2xl sm:rounded-[2.5rem] p-0 max-h-[92dvh] flex flex-col overflow-hidden border-border bg-card shadow-2xl">
+        <DialogHeader className="p-4 sm:p-8 pr-14 sm:pr-14 border-b border-border bg-purple-500/5 shrink-0">
           <div className="flex items-center gap-3.5">
             <div className="h-12 w-12 rounded-2xl bg-purple-600 text-white flex items-center justify-center shadow-lg shadow-purple-500/20">
               <FileMinus className="h-6 w-6" />
@@ -235,7 +235,7 @@ export function CrearNotaCreditoModal({
           </div>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit} className="p-8 space-y-6">
+        <form onSubmit={handleSubmit} className="p-4 sm:p-8 space-y-5 sm:space-y-6 flex-1 min-h-0 overflow-y-auto">
           <div className="p-4 rounded-2xl bg-purple-50/70 dark:bg-purple-950/20 border border-purple-200/80 dark:border-purple-800/60 flex items-start gap-3">
             <Info className="h-5 w-5 text-purple-600 dark:text-purple-400 shrink-0 mt-0.5" />
             <p className="text-xs font-medium text-purple-900 dark:text-purple-300 leading-relaxed">

@@ -305,7 +305,7 @@ export default function ManualidadesPage() {
   return (
     <div className="max-w-[1100px] mx-auto space-y-10 py-8 animate-in fade-in duration-500">
       <div className="text-center space-y-1"><h1 className="text-3xl font-bold text-foreground">Terminal de Manualidades</h1><div className="flex items-center justify-center gap-2">{isReadOnly ? <Badge className="bg-amber-500 text-white border-none font-bold uppercase text-[10px] px-3 mt-2">Modo Solo Lectura</Badge> : <p className="text-[10px] font-black uppercase text-primary tracking-widest">Operador: {user?.displayName}</p>}</div></div>
-      <div className="bg-card p-10 rounded-[3rem] border border-border shadow-premium relative">
+      <div className="bg-card p-4 sm:p-6 md:p-10 rounded-2xl sm:rounded-[3rem] border border-border shadow-premium relative">
         {(isSearching || isLookingUpLot) && <div className="absolute inset-0 bg-background/50 backdrop-blur-sm z-50 flex items-center justify-center rounded-[3rem]"><Loader2 className="h-10 w-10 animate-spin text-primary" /></div>}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-x-12 gap-y-6">
           <div className="space-y-5">
@@ -357,11 +357,11 @@ export default function ManualidadesPage() {
             <div className="space-y-1.5"><Label className="text-sm font-semibold">Cantidad</Label><Input readOnly={isReadOnly} type="number" placeholder="0" className="h-12 border-border bg-muted/20 font-black text-2xl text-center rounded-xl" value={formData.cantidad} onChange={(e) => setFormData({...formData, cantidad: e.target.value})} /></div>
           </div>
         </div>
-        <div className="flex gap-4 justify-center pt-10">
+        <div className="flex flex-col sm:flex-row gap-3 sm:gap-4 justify-center pt-8 sm:pt-10">
           {!isReadOnly && (
             <>
-              <Button onClick={() => setFormData({...formData, loteNumero: "", cantidad: "", clienteId: "", clienteNombre: ""})} variant="outline" className="h-14 px-12 rounded-2xl font-black uppercase text-xs">LIMPIAR</Button>
-              <Button onClick={() => setReverseShowConfirm(true)} disabled={!formData.operarioNombre || !formData.clienteId || !formData.proceso || !formData.cantidad} className="h-14 bg-primary hover:bg-primary/90 text-white font-black text-xs uppercase px-14 rounded-2xl shadow-xl shadow-primary/20">GUARDAR TRABAJO</Button>
+              <Button onClick={() => setFormData({...formData, loteNumero: "", cantidad: "", clienteId: "", clienteNombre: ""})} variant="outline" className="w-full sm:w-auto min-h-[44px] h-12 sm:h-14 px-6 sm:px-12 rounded-2xl font-black uppercase text-xs">LIMPIAR</Button>
+              <Button onClick={() => setReverseShowConfirm(true)} disabled={!formData.operarioNombre || !formData.clienteId || !formData.proceso || !formData.cantidad} className="w-full sm:w-auto min-h-[44px] h-12 sm:h-14 bg-primary hover:bg-primary/90 text-white font-black text-xs uppercase px-6 sm:px-14 rounded-2xl shadow-xl shadow-primary/20">GUARDAR TRABAJO</Button>
             </>
           )}
         </div>

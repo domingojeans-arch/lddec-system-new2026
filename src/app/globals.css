@@ -72,10 +72,62 @@
   * {
     @apply border-border;
   }
+  html {
+    overflow-x: clip;
+    -webkit-text-size-adjust: 100%;
+  }
   body {
     @apply bg-background text-foreground antialiased transition-colors duration-300;
     font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    overflow-x: clip;
+    min-height: 100dvh;
+  }
+}
+
+/* Utilidades Safe Area iPhone / iOS Safari */
+.pt-safe {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+.overflow-auto,
+.overflow-x-auto,
+.overflow-y-auto {
+  -webkit-overflow-scrolling: touch;
+}
+
+@media (max-width: 767px) {
+  /* Evita el auto-zoom de iOS Safari al enfocar campos de formulario */
+  input:not([type="checkbox"]):not([type="radio"]),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+  /* Evita desbordamiento horizontal de títulos grandes en 320px-430px */
+  h1.text-5xl {
+    font-size: 1.875rem;
+    line-height: 2.15rem;
+    word-break: break-word;
+  }
+  /* Garantiza globalmente que ninguna barra de pestañas se corte ni desborde en celulares */
+  [role="tablist"] {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    height: auto !important;
+    gap: 0.375rem !important;
+  }
+  [role="tab"] {
+    flex: 1 1 140px !important;
+    min-height: 44px !important;
+    height: auto !important;
+    white-space: normal !important;
+    text-align: center !important;
+    padding: 0.625rem 0.75rem !important;
+    line-height: 1.25 !important;
   }
 }
 

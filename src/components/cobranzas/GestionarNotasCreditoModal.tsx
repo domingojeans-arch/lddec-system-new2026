@@ -46,8 +46,8 @@ export function GestionarNotasCreditoModal({
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-w-3xl rounded-[2.5rem] p-0 overflow-hidden border-border bg-card shadow-2xl">
-        <DialogHeader className="p-8 border-b border-border bg-purple-500/5">
+      <DialogContent className="max-w-3xl rounded-2xl sm:rounded-[2.5rem] p-0 max-h-[92dvh] flex flex-col overflow-hidden border-border bg-card shadow-2xl">
+        <DialogHeader className="p-4 sm:p-8 pr-14 sm:pr-14 border-b border-border bg-purple-500/5 shrink-0">
           <div className="flex items-center justify-between gap-4">
             <div className="flex items-center gap-3.5">
               <div className="h-12 w-12 rounded-2xl bg-purple-600 text-white flex items-center justify-center shadow-lg shadow-purple-500/20">
@@ -75,7 +75,7 @@ export function GestionarNotasCreditoModal({
           </div>
         </DialogHeader>
 
-        <div className="p-8 space-y-6 max-h-[60vh] overflow-y-auto">
+        <div className="p-4 sm:p-8 space-y-5 sm:space-y-6 flex-1 min-h-0 overflow-y-auto">
           {creditNotes.length === 0 ? (
             <div className="py-12 text-center border-2 border-dashed border-border rounded-2xl space-y-3">
               <CheckCircle2 className="h-10 w-10 text-muted-foreground/40 mx-auto" />

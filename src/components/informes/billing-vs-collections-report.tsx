@@ -295,7 +295,7 @@ export function BillingVsCollectionsReport({
         </div>
 
         <div className="rounded-xl border border-border bg-card overflow-hidden shadow-premium print:border-none print:shadow-none print:rounded-none">
-          <Table className="w-full table-fixed border-collapse tabular-nums [&_th]:border [&_th]:border-border [&_td]:border [&_td]:border-border [&_th]:px-3 [&_th]:py-3 [&_td]:px-3 [&_td]:py-2.5 [&_th]:align-middle [&_td]:align-middle print:[&_th]:border-black print:[&_td]:border-black">
+          <Table className="w-full min-w-[1040px] print:min-w-0 table-fixed border-collapse tabular-nums [&_th]:border [&_th]:border-border [&_td]:border [&_td]:border-border [&_th]:px-3 [&_th]:py-3 [&_td]:px-3 [&_td]:py-2.5 [&_th]:align-middle [&_td]:align-middle print:[&_th]:border-black print:[&_td]:border-black">
             <TableHeader className="bg-muted/50 print:bg-gray-100">
               <TableRow>
                 <TableHead className="w-[10%] text-[10px] font-black uppercase text-center">Fecha</TableHead>
@@ -314,7 +314,7 @@ export function BillingVsCollectionsReport({
                   <TableRow key={idx} className="hover:bg-muted/5">
                     <TableCell className="text-center text-xs font-medium text-muted-foreground print:text-black whitespace-nowrap">{row.fecha}</TableCell>
                     <TableCell className="text-center font-bold text-xs whitespace-nowrap">{row.ingreso}</TableCell>
-                    <TableCell className="text-left text-xs font-bold uppercase"><div className="truncate" title={row.cliente}>{row.cliente}</div></TableCell>
+                    <TableCell className="text-left text-xs font-bold uppercase"><div className="whitespace-normal break-words leading-snug">{row.cliente}</div></TableCell>
                     <TableCell className="text-center font-sans tabular-nums text-xs font-semibold text-primary print:text-black whitespace-nowrap">{row.factura}</TableCell>
                     <TableCell className="text-right text-xs font-bold whitespace-nowrap">{row.total > 0 ? formatCurrency(row.total) : "---"}</TableCell>
                     <TableCell className="text-right text-xs font-black text-emerald-600 whitespace-nowrap">{row.cobrado > 0 ? formatCurrency(row.cobrado) : "---"}</TableCell>

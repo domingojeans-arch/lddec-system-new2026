@@ -484,19 +484,19 @@ export function EntriesVsBillingReport({ entries, invoices, dateFrom, dateTo, cl
       `}</style>
 
       {/* TOOLBAR */}
-      <div className="flex justify-end gap-3 print-hidden">
+      <div className="grid grid-cols-1 sm:flex sm:flex-wrap sm:justify-end gap-2.5 sm:gap-3 print-hidden">
         <Button 
           onClick={handleRepairLinks} 
           disabled={isRepairing}
-          className="bg-emerald-600 hover:bg-emerald-700 text-white font-black uppercase text-[10px] tracking-widest h-11 px-8 rounded-xl gap-2 shadow-lg shadow-emerald-600/20 transition-all active:scale-95 duration-200 animate-in fade-in"
+          className="w-full sm:w-auto bg-emerald-600 hover:bg-emerald-700 text-white font-black uppercase text-[10px] tracking-wider min-h-[44px] h-11 px-4 sm:px-6 rounded-xl gap-2 shadow-lg shadow-emerald-600/20 transition-all active:scale-95 duration-200 animate-in fade-in"
         >
           {isRepairing ? (
             <>
-              <Loader2 className="h-4 w-4 animate-spin mr-1" /> Reparando...
+              <Loader2 className="h-4 w-4 animate-spin shrink-0" /> Reparando...
             </>
           ) : (
             <>
-              <RefreshCw className="h-4 w-4 mr-1 animate-in spin-in-180 duration-500" /> Reparar Enlaces Ingreso-Factura
+              <RefreshCw className="h-4 w-4 shrink-0" /> Reparar Enlaces Ingreso-Factura
             </>
           )}
         </Button>
@@ -504,24 +504,24 @@ export function EntriesVsBillingReport({ entries, invoices, dateFrom, dateTo, cl
           onClick={() => {
             window.open(`/informes/pendientes?from=${dateFrom}&to=${dateTo}&clientId=${clientId || 'all'}`, '_blank');
           }} 
-          className="bg-sky-600 hover:bg-sky-700 text-white font-black uppercase text-[10px] tracking-widest h-11 px-8 rounded-xl gap-2 shadow-lg shadow-sky-600/20"
+          className="w-full sm:w-auto bg-sky-600 hover:bg-sky-700 text-white font-black uppercase text-[10px] tracking-wider min-h-[44px] h-11 px-4 sm:px-6 rounded-xl gap-2 shadow-lg shadow-sky-600/20"
         >
-          <Receipt className="h-4 w-4" /> Control de Facturación Pendiente
+          <Receipt className="h-4 w-4 shrink-0" /> Control de Facturación Pendiente
         </Button>
         <Button 
           onClick={handleExportPdfOnlyPending}
           disabled={!!isExportingPdf} 
-          className="bg-amber-600 hover:bg-amber-700 text-white font-black uppercase text-[10px] tracking-widest h-11 px-8 rounded-xl gap-2 shadow-lg shadow-amber-600/20"
+          className="w-full sm:w-auto bg-amber-600 hover:bg-amber-700 text-white font-black uppercase text-[10px] tracking-wider min-h-[44px] h-11 px-4 sm:px-6 rounded-xl gap-2 shadow-lg shadow-amber-600/20"
         >
-          {isExportingPdf === 'pending' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+          {isExportingPdf === 'pending' ? <Loader2 className="h-4 w-4 animate-spin shrink-0" /> : <Download className="h-4 w-4 shrink-0" />}
           {isExportingPdf === 'pending' ? "Generando..." : "Guardar Pendientes (PDF)"}
         </Button>
         <Button 
           onClick={handleExportPdfAll}
           disabled={!!isExportingPdf} 
-          className="bg-primary hover:bg-primary/90 text-white font-black uppercase text-[10px] tracking-widest h-11 px-8 rounded-xl gap-2 shadow-lg shadow-primary/20"
+          className="w-full sm:w-auto bg-primary hover:bg-primary/90 text-white font-black uppercase text-[10px] tracking-wider min-h-[44px] h-11 px-4 sm:px-6 rounded-xl gap-2 shadow-lg shadow-primary/20"
         >
-          {isExportingPdf === 'all' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+          {isExportingPdf === 'all' ? <Loader2 className="h-4 w-4 animate-spin shrink-0" /> : <Download className="h-4 w-4 shrink-0" />}
           {isExportingPdf === 'all' ? "Generando PDF..." : "Guardar Auditoría en PDF"}
         </Button>
       </div>
@@ -582,7 +582,7 @@ export function EntriesVsBillingReport({ entries, invoices, dateFrom, dateTo, cl
         </div>
 
         <div className="rounded-xl border border-border bg-card overflow-hidden shadow-premium print:border-none print:shadow-none print:rounded-none">
-          <Table className="w-full table-fixed border-collapse tabular-nums [&_th]:border [&_th]:border-border [&_td]:border [&_td]:border-border [&_th]:px-3 [&_th]:py-3 [&_td]:px-3 [&_td]:py-2.5 [&_th]:align-middle [&_td]:align-middle print:[&_th]:border-black print:[&_td]:border-black">
+          <Table className="w-full min-w-[920px] print:min-w-0 table-fixed border-collapse tabular-nums [&_th]:border [&_th]:border-border [&_td]:border [&_td]:border-border [&_th]:px-3 [&_th]:py-3 [&_td]:px-3 [&_td]:py-2.5 [&_th]:align-middle [&_td]:align-middle print:[&_th]:border-black print:[&_td]:border-black">
             <TableHeader className="bg-muted/50 print:bg-gray-100">
               <TableRow>
                 <TableHead className="w-[10%] text-[10px] font-black uppercase text-center">Fecha</TableHead>
@@ -606,7 +606,7 @@ export function EntriesVsBillingReport({ entries, invoices, dateFrom, dateTo, cl
                       </div>
                     </TableCell>
                     <TableCell className="text-left text-xs font-bold uppercase">
-                      <div className="truncate" title={row.cliente}>{row.cliente}</div>
+                      <div className="whitespace-normal break-words leading-snug">{row.cliente}</div>
                     </TableCell>
                     <TableCell className="text-center font-black text-sm whitespace-nowrap">{row.cantidad}</TableCell>
                     <TableCell className="text-center">

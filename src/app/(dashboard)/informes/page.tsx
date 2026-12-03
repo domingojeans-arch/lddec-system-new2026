@@ -100,13 +100,13 @@ export default function InformesPage() {
             <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Iniciando Motor de Datos...</p>
           </div>
         ) : (
-          <Tabs defaultValue="reportes" className="w-full space-y-10">
-            <TabsList className="bg-muted/30 p-1.5 h-14 rounded-2xl w-fit gap-2 border border-border print:hidden">
-              <TabsTrigger value="reportes" className="px-8 h-full rounded-xl data-[state=active]:bg-card data-[state=active]:shadow-md font-bold text-xs uppercase tracking-widest flex items-center gap-2">
-                <FileText className="h-4 w-4" /> Generador de Informes
+          <Tabs defaultValue="reportes" className="w-full space-y-6 sm:space-y-10">
+            <TabsList className="bg-muted/30 p-1.5 h-auto sm:h-14 rounded-2xl w-full sm:w-fit grid grid-cols-1 sm:inline-flex gap-1.5 sm:gap-2 border border-border print:hidden">
+              <TabsTrigger value="reportes" className="w-full sm:w-auto min-h-[44px] px-4 sm:px-8 sm:h-full rounded-xl data-[state=active]:bg-card data-[state=active]:shadow-md font-bold text-xs uppercase tracking-wider sm:tracking-widest flex items-center justify-center gap-2">
+                <FileText className="h-4 w-4 shrink-0" /> Generador de Informes
               </TabsTrigger>
-              <TabsTrigger value="auditorias" className="px-8 h-full rounded-xl data-[state=active]:bg-card data-[state=active]:shadow-md font-bold text-xs uppercase tracking-widest flex items-center gap-2">
-                <Database className="h-4 w-4" /> Centro de Auditoría
+              <TabsTrigger value="auditorias" className="w-full sm:w-auto min-h-[44px] px-4 sm:px-8 sm:h-full rounded-xl data-[state=active]:bg-card data-[state=active]:shadow-md font-bold text-xs uppercase tracking-wider sm:tracking-widest flex items-center justify-center gap-2">
+                <Database className="h-4 w-4 shrink-0" /> Centro de Auditoría
               </TabsTrigger>
             </TabsList>
 

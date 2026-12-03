@@ -602,14 +602,14 @@ export function InvoiceForm({
             </div>
           </div>
 
-          <div className="flex justify-end gap-4 pt-10 mt-auto border-t border-border">
-            <Button type="button" variant="ghost" onClick={onCancel} className="h-14 px-10 rounded-2xl font-black uppercase text-[10px] tracking-widest text-muted-foreground hover:bg-muted transition-all">
+          <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-3 sm:gap-4 pt-6 sm:pt-10 mt-auto border-t border-border">
+            <Button type="button" variant="ghost" onClick={onCancel} className="w-full sm:w-auto min-h-[44px] h-12 sm:h-14 px-6 sm:px-10 rounded-2xl font-black uppercase text-[10px] tracking-widest text-muted-foreground hover:bg-muted transition-all">
               <X className="h-4 w-4 mr-2" /> Cancelar
             </Button>
             <Button 
               type="submit" 
               disabled={((!foundEntry || (foundEntry && !foundEntry.canInvoice)) && !initialData) || isSubmitting} 
-              className="bg-primary hover:bg-primary/90 text-white h-14 px-14 rounded-2xl font-black uppercase text-[10px] tracking-[0.2em] shadow-2xl shadow-primary/20 transition-all active:scale-95 disabled:opacity-30"
+              className="w-full sm:w-auto min-h-[44px] bg-primary hover:bg-primary/90 text-white h-12 sm:h-14 px-6 sm:px-14 rounded-2xl font-black uppercase text-[10px] tracking-[0.2em] shadow-2xl shadow-primary/20 transition-all active:scale-95 disabled:opacity-30"
             >
               {isSubmitting ? (
                 <>

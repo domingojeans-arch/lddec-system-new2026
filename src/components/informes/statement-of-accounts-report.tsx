@@ -80,8 +80,8 @@ export function StatementOfAccountsReport({ clients, invoices, payments, dateFro
   };
 
   const SortIcon = ({ colKey }: { colKey: SortKey }) => {
-    if (sortKey !== colKey) return <ChevronsUpDown className="h-3 w-3 ml-1 opacity-30" />;
-    return sortDir === "asc" ? <ArrowUp className="h-3 w-3 ml-1 text-primary" /> : <ArrowDown className="h-3 w-3 ml-1 text-primary" />;
+    if (sortKey !== colKey) return <ChevronsUpDown data-pdf-ignore="true" className="h-3 w-3 ml-1 opacity-30 print:hidden" />;
+    return sortDir === "asc" ? <ArrowUp data-pdf-ignore="true" className="h-3 w-3 ml-1 text-primary print:hidden" /> : <ArrowDown data-pdf-ignore="true" className="h-3 w-3 ml-1 text-primary print:hidden" />;
   };
 
   const reportData = useMemo(() => {
@@ -320,7 +320,7 @@ export function StatementOfAccountsReport({ clients, invoices, payments, dateFro
 
   return (
     <div className="space-y-8 animate-in fade-in duration-500 print:hidden">
-      <div className="flex justify-end">
+      <div className="flex flex-wrap justify-end gap-2 sm:gap-3">
         <Button 
           variant="outline" 
           onClick={handlePrint} 
@@ -417,7 +417,7 @@ export function StatementOfAccountsReport({ clients, invoices, payments, dateFro
                 <h3 className="text-xs font-black uppercase tracking-[0.3em] text-black dark:text-gray-100">{group.label}</h3>
               </div>
               <div className="rounded-xl border border-border overflow-hidden bg-card shadow-sm print:rounded-none print:border-black">
-                <Table className="w-full table-fixed border-collapse [&_th]:border [&_th]:border-border [&_td]:border [&_td]:border-border [&_th]:px-3 [&_th]:py-3 [&_td]:px-3 [&_td]:py-2.5 [&_th]:align-middle [&_td]:align-middle">
+                <Table className="w-full min-w-[1040px] print:min-w-0 table-fixed border-collapse [&_th]:border [&_th]:border-border [&_td]:border [&_td]:border-border [&_th]:px-3 [&_th]:py-3 [&_td]:px-3 [&_td]:py-2.5 [&_th]:align-middle [&_td]:align-middle">
                   <TableHeader className="bg-gray-50 dark:bg-gray-800/50">
                     <TableRow>
                       <TableHead onClick={() => handleSort("name")} className="w-[28%] cursor-pointer text-left text-[9px] font-black uppercase text-black dark:text-gray-200"><span className="inline-flex items-center">CLIENTE <SortIcon colKey="name" /></span></TableHead>

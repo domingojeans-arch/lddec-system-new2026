@@ -197,9 +197,9 @@ export function CollectionsDetailedReport({ collections, dateFrom, dateTo, clien
       `}</style>
 
       {/* --- BOTONES Y ENCABEZADO UI --- */}
-      <div className="flex items-center justify-between border-b border-border pb-4 print-hidden">
-        <h2 className="text-xl font-bold uppercase tracking-tight text-slate-900">Detalle de Cobranzas</h2>
-        <div className="flex gap-3">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-border pb-4 print-hidden">
+        <h2 className="text-lg sm:text-xl font-bold uppercase tracking-tight text-slate-900 dark:text-slate-100">Detalle de Cobranzas</h2>
+        <div className="flex flex-wrap gap-2 sm:gap-3">
           <Button 
             variant="outline" 
             onClick={() => window.print()} 
@@ -220,7 +220,7 @@ export function CollectionsDetailedReport({ collections, dateFrom, dateTo, clien
 
       {/* --- TABLA HTML (UI NORMAL) --- */}
       <div className="rounded-xl border border-border bg-card overflow-hidden shadow-2xl print-hidden">
-        <Table className="w-full table-fixed border-collapse tabular-nums [&_th]:border [&_th]:border-border [&_td]:border [&_td]:border-border [&_th]:px-3 [&_th]:py-3 [&_td]:px-3 [&_td]:py-2.5 [&_th]:align-middle [&_td]:align-middle print:[&_th]:border-black print:[&_td]:border-black">
+        <Table className="w-full min-w-[720px] print:min-w-0 table-fixed border-collapse tabular-nums [&_th]:border [&_th]:border-border [&_td]:border [&_td]:border-border [&_th]:px-3 [&_th]:py-3 [&_td]:px-3 [&_td]:py-2.5 [&_th]:align-middle [&_td]:align-middle print:[&_th]:border-black print:[&_td]:border-black">
           <TableHeader className="bg-muted/50">
             <TableRow>
               <TableHead className="w-[12%] text-[10px] font-bold uppercase text-center">Fecha</TableHead>
@@ -234,7 +234,7 @@ export function CollectionsDetailedReport({ collections, dateFrom, dateTo, clien
             {reportLines.map((row, idx) => (
               <TableRow key={`ui-${idx}`}>
                 <TableCell className="text-center text-xs font-medium whitespace-nowrap">{formatDateShort(row.fecha)}</TableCell>
-                <TableCell className="text-left text-xs font-bold uppercase"><div className="truncate">{row.cliente}</div></TableCell>
+                <TableCell className="text-left text-xs font-bold uppercase"><div className="whitespace-normal break-words leading-snug">{row.cliente}</div></TableCell>
                 <TableCell className="text-left text-xs font-medium uppercase"><div className="truncate">{row.documento}</div></TableCell>
                 <TableCell className="text-center">
                   <div className="flex flex-col items-center">
@@ -265,6 +265,7 @@ export function CollectionsDetailedReport({ collections, dateFrom, dateTo, clien
         <h3 className="text-lg font-bold uppercase text-primary mb-4 tracking-tight">Previsualización del Documento</h3>
       </div>
 
+      <div className="w-full overflow-x-auto print:overflow-visible">
       <div id="statement-report" className="font-sans text-slate-900 bg-white p-4 min-w-[800px] border border-zinc-200 shadow-lg print:border-none print:shadow-none report-font tabular-nums">
         {/* 1. ENCABEZADO */}
         <div className="flex justify-between items-start border-b-2 border-slate-900 pb-4 mb-6">
@@ -347,6 +348,7 @@ export function CollectionsDetailedReport({ collections, dateFrom, dateTo, clien
           <div className="border-t border-black pt-2 w-48 text-center">Autorizado por</div>
           <div className="border-t border-black pt-2 w-48 text-center">Recibí Conforme</div>
         </div>
+      </div>
       </div>
     </div>
   );

@@ -750,7 +750,7 @@ export default function RevisionLotePage() {
                       Cantidad: {currentSummaryData.qty}
                     </div>
                     <span className="text-muted-foreground/30 hidden md:block">|</span>
-                    <div className="flex-1 min-w-[300px]">
+                    <div className="flex-1 min-w-0 sm:min-w-[300px]">
                       Procesos: <span className="text-primary font-black uppercase">{currentSummaryData.processes}</span>
                     </div>
                     <span className="text-muted-foreground/30 hidden md:block">|</span>
@@ -762,10 +762,10 @@ export default function RevisionLotePage() {
               )}
             </div>
 
-            <div className="bg-muted/20 p-10 border-t border-border flex justify-between items-center">
+            <div className="bg-muted/20 p-4 sm:p-6 md:p-10 border-t border-border flex flex-col sm:flex-row justify-between items-stretch sm:items-center gap-4">
               <Button variant="outline" className="bg-background border-border text-muted-foreground font-bold h-12 px-10 rounded-2xl" onClick={() => setSelectedLot(null)} disabled={saving}>Cancelar Auditoría</Button>
               {!isReadOnly && (
-                <Button className="bg-primary hover:bg-primary/90 text-white font-black uppercase tracking-widest h-12 px-14 rounded-2xl shadow-xl transition-all active:scale-95" onClick={handleSave} disabled={saving}>{saving ? <Loader2 className="h-5 w-5 animate-spin" /> : <Zap className="h-4 w-4 mr-2" />} Finalizar Revisión</Button>
+                <Button className="w-full sm:w-auto bg-primary hover:bg-primary/90 text-white font-black uppercase tracking-widest min-h-[44px] h-12 px-6 sm:px-14 rounded-2xl shadow-xl transition-all active:scale-95" onClick={handleSave} disabled={saving}>{saving ? <Loader2 className="h-5 w-5 animate-spin" /> : <Zap className="h-4 w-4 mr-2" />} Finalizar Revisión</Button>
               )}
             </div>
           </div>
