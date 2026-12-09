@@ -289,9 +289,25 @@ export default function ProduccionPage() {
         setManualSortDir(d => (d === "asc" ? "desc" : "asc"));
         return prevKey;
       }
-      setManualSortDir("asc");
+      setManualSortDir(key === "createdAt" ? "desc" : "asc");
       return key;
     });
+  }, []);
+
+  const handleTabChange = useCallback((nextTab: string) => {
+    setActiveTab(nextTab);
+    if (nextTab === "aprobado_final") {
+      setManualSortKey("aprobadoFinalAt");
+      setManualSortDir("asc");
+    } else {
+      setManualSortKey(prev => {
+        if (prev === "aprobadoFinalAt") {
+          setManualSortDir("desc");
+          return "createdAt";
+        }
+        return prev;
+      });
+    }
   }, []);
 
   // ÍNDICE EN MEMORIA O(1) PARA CANTIDAD ORIGINAL DE LOTES (Evita 5 millones de ciclos por segundo)
@@ -338,7 +354,19 @@ export default function ProduccionPage() {
       let compA: any;
       let compB: any;
 
-      if (manualSortKey === "createdAt") {
+      if (manualSortKey === "aprobadoFinalAt") {
+        const getApprovalMs = (w: any) => {
+          const raw = w.aprobadoFinalAt || w.updatedAt || w.reviewedAt || w.createdAt;
+          if (!raw) return 0;
+          if (typeof raw?.toMillis === "function") return raw.toMillis();
+          if (typeof raw === "object" && "seconds" in raw) {
+            return Number(raw.seconds) * 1000 + Math.floor(Number(raw.nanoseconds || 0) / 1e6);
+          }
+          return toDate(raw)?.getTime() || 0;
+        };
+        compA = getApprovalMs(a);
+        compB = getApprovalMs(b);
+      } else if (manualSortKey === "createdAt") {
         const dRestoredA = toDate(a.fecha || a.fechaStr || a.workDate || a.createdAt);
         const dRestoredB = toDate(b.fecha || b.fechaStr || b.workDate || b.createdAt);
         compA = dRestoredA ? dRestoredA.getTime() : 0;
@@ -762,7 +790,7 @@ export default function ProduccionPage() {
           </div>
         )}
 
-        <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full space-y-6">
+        <Tabs value={activeTab} onValueChange={handleTabChange} className="w-full space-y-6">
           <TabsList className="bg-muted/70 border border-border p-1.5 h-14 w-fit rounded-2xl gap-2 shadow-inner">
             <TabsTrigger 
               value="pendiente" 
@@ -830,7 +858,41 @@ export default function ProduccionPage() {
             )}
           </TabsContent>
 
-          <TabsContent value="aprobado_final" className="m-0 outline-none">
+          <TabsContent value="aprobado_final" className="m-0 outline-none space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+              <span className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">
+                Orden de visualización (Aprobado Final):
+              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={manualSortKey === "aprobadoFinalAt" ? "default" : "outline"}
+                  onClick={() => handleSort("aprobadoFinalAt")}
+                  className="h-9 px-3 rounded-xl text-[10px] font-black uppercase tracking-wider gap-1.5"
+                >
+                  <span>Orden de Aprobación ({manualSortKey === "aprobadoFinalAt" ? (manualSortDir === "asc" ? "1° → Últ." : "Últ. → 1°") : "Cuaderno"})</span>
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={manualSortKey === "loteNumero" ? "default" : "outline"}
+                  onClick={() => handleSort("loteNumero")}
+                  className="h-9 px-3 rounded-xl text-[10px] font-black uppercase tracking-wider gap-1.5"
+                >
+                  <span>Por Lote {manualSortKey === "loteNumero" ? (manualSortDir === "asc" ? "↑" : "↓") : ""}</span>
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={manualSortKey === "createdAt" ? "default" : "outline"}
+                  onClick={() => handleSort("createdAt")}
+                  className="h-9 px-3 rounded-xl text-[10px] font-black uppercase tracking-wider gap-1.5"
+                >
+                  <span>Por Fecha {manualSortKey === "createdAt" ? (manualSortDir === "asc" ? "↑" : "↓") : ""}</span>
+                </Button>
+              </div>
+            </div>
             {loading ? (
               <div className="h-64 flex flex-col items-center justify-center space-y-4">
                 <Loader2 className="h-12 w-12 animate-spin text-primary/20" />
