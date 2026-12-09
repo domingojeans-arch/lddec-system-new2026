@@ -77,15 +77,17 @@ export const HandicraftsReviewTable = React.memo(function HandicraftsReviewTable
   const [manualCatalog, setManualCatalog] = useState<string[]>([]);
   const [loadingCatalog, setLoadingCatalog] = useState(false);
 
-  // MOTOR DE DETECCIÓN DE DUPLICADOS
+  const getDuplicateKey = (w: any) =>
+    `${String(w.loteNumero || "").trim()}|${String(w.proceso || "").trim()}|${Number(w.cantidad || 0)}|${String(w.operarioNombre || w.operarioId || "").trim()}`.toUpperCase();
+
+  // MOTOR DE DETECCIÓN DE DUPLICADOS (exige mismo número de lote + manualidad + cantidad + operario)
   const duplicateAnalysis = useMemo(() => {
     const dupMap = new Map<string, number>();
 
     works.forEach(w => {
       if (w.estado !== 'pendiente') return; // Solo calcular duplicados para registros en la pestaña de PENDIENTES
       
-      // FECHA, CLIENTE, MANUALIDAD, CANTIDAD, OPERARIO
-      const key = `${w.fechaStr}-${w.clienteNombre}-${w.proceso}-${w.cantidad}-${w.operarioNombre}`.toUpperCase();
+      const key = getDuplicateKey(w);
       dupMap.set(key, (dupMap.get(key) || 0) + 1);
     });
 
@@ -218,7 +220,7 @@ export const HandicraftsReviewTable = React.memo(function HandicraftsReviewTable
                   ? `${work.fechaStr.split('-')[2]}/${work.fechaStr.split('-')[1]}/${work.fechaStr.split('-')[0]}`
                   : (dateObj ? format(dateObj, "dd/MM/yyyy") : "---");
                 
-                const dupKey = `${work.fechaStr}-${work.clienteNombre}-${work.proceso}-${work.cantidad}-${work.operarioNombre}`.toUpperCase();
+                const dupKey = getDuplicateKey(work);
                 const isDuplicate = work.estado === 'pendiente' && (duplicateAnalysis.dupMap.get(dupKey) || 0) > 1;
 
                 return (
