@@ -470,8 +470,11 @@ export function ReportGeneratorPanel({ clients, onClientsUpdated }: ReportGenera
       }
 
       if (isManualidades) {
-        // 1. Consulta limpia a Firestore filtrando por lotes aprobados o con aprobación final
-        const q = query(collection(db, "manualidades"), where("estado", "in", ["aprobado", "aprobado_final"]));
+        const isOperatorPayout = filters.type === "Liquidación de Pagos a Operarios";
+        // 1. Consulta limpia a Firestore: Liquidación de Operarios solo incluye Aprobado Final (verificado en cuaderno)
+        const q = isOperatorPayout
+          ? query(collection(db, "manualidades"), where("estado", "==", "aprobado_final"))
+          : query(collection(db, "manualidades"), where("estado", "in", ["aprobado", "aprobado_final"]));
         const snap = await getDocs(q);
         let allManualidades = snap.docs.map(d => ({ id: d.id, ...d.data() }));
 

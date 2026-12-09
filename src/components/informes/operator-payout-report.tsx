@@ -35,20 +35,30 @@ export function OperatorPayoutReport({ manualWorks, dateFrom, dateTo, selectedOp
       setIsExporting(false);
     }
   };
-  const [sortKey, setSortKey] = useState<string>("fecha");
-  const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
+  const [sortKey, setSortKey] = useState<"aprobadoFinalAt" | "loteNumero" | "fecha">("aprobadoFinalAt");
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
 
   useEffect(() => {
     setFechaGenerada(new Date().toLocaleString('es-EC'));
   }, []);
 
-  const handleSort = (key: string) => {
+  const handleSort = (key: "aprobadoFinalAt" | "loteNumero" | "fecha") => {
     if (sortKey === key) {
       setSortDir(sortDir === "asc" ? "desc" : "asc");
     } else {
       setSortKey(key);
-      setSortDir("asc");
+      setSortDir(key === "fecha" ? "desc" : "asc");
     }
+  };
+
+  const getApprovalTimestampMs = (work: any): number => {
+    const raw = work.aprobadoFinalAt || work.updatedAt || work.reviewedAt || work.createdAt;
+    if (!raw) return 0;
+    if (typeof raw?.toMillis === "function") return raw.toMillis();
+    if (typeof raw === "object" && "seconds" in raw) {
+      return Number(raw.seconds) * 1000 + Math.floor(Number(raw.nanoseconds || 0) / 1e6);
+    }
+    return toDate(raw)?.getTime() || 0;
   };
 
   const SortIcon = ({ colKey }: { colKey: string }) => {
@@ -68,15 +78,25 @@ export function OperatorPayoutReport({ manualWorks, dateFrom, dateTo, selectedOp
       const workDateStr = d.toISOString().split('T')[0];
       const matchesDate = workDateStr >= startStr && workDateStr <= endStr;
       
-      const isApproved = ['aprobado', 'aprobado_final'].includes(String(work.estado || "").toLowerCase());
+      // Solo reflejar registros con Aprobado Final (verificados en el cuaderno)
+      const isApprovedFinal = String(work.estado || "").toLowerCase() === 'aprobado_final';
       const matchesOperator = selectedOperator === "all" || 
         String(work.operarioNombre || "").toUpperCase() === String(selectedOperator).toUpperCase();
       
-      return matchesDate && isApproved && matchesOperator;
+      return matchesDate && isApprovedFinal && matchesOperator;
     });
 
-    // MOTOR DE ORDENAMIENTO LDDEC 1.2 - CRONOLOGÍA ABSOLUTA
+    // MOTOR DE ORDENAMIENTO LDDEC 1.3 - ORDEN DE APROBACIÓN (CUADERNO), LOTE Y FECHA
     return [...filtered].sort((a, b) => {
+      if (sortKey === "aprobadoFinalAt") {
+        const timeA = getApprovalTimestampMs(a);
+        const timeB = getApprovalTimestampMs(b);
+        if (timeA !== timeB) {
+          return sortDir === "asc" ? timeA - timeB : timeB - timeA;
+        }
+        return String(a.id || "").localeCompare(String(b.id || ""));
+      }
+
       if (sortKey === "fecha") {
         const timeA = toDate(a.fecha || a.fechaStr || a.workDate || a.createdAt)?.getTime() || 0;
         const timeB = toDate(b.fecha || b.fechaStr || b.workDate || b.createdAt)?.getTime() || 0;
@@ -133,24 +153,66 @@ export function OperatorPayoutReport({ manualWorks, dateFrom, dateTo, selectedOp
         }
       `}</style>
 
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-border pb-4 print-hidden">
-        <h2 className="text-lg sm:text-xl font-black uppercase tracking-tight">Liquidación de Operarios</h2>
-        <div className="flex flex-wrap gap-2 sm:gap-3">
-          <Button 
-            variant="outline" 
-            onClick={() => window.print()} 
-            className="hidden md:flex border-border text-muted-foreground hover:bg-muted font-bold h-11 px-6 rounded-xl gap-2"
-          >
-            <Printer className="h-4 w-4" /> Imprimir
-          </Button>
-          <Button 
-            onClick={handleExportPdf} 
-            disabled={isExporting} 
-            className="bg-primary hover:bg-primary/90 text-white font-bold h-11 px-6 rounded-xl gap-2 shadow-lg"
-          >
-            {isExporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
-            {isExporting ? "Generando PDF..." : "Guardar PDF"}
+      <div className="flex flex-col gap-3 border-b border-border pb-4 print-hidden">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div>
+            <h2 className="text-lg sm:text-xl font-black uppercase tracking-tight">Liquidación de Operarios</h2>
+            <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-600 flex items-center gap-1.5 mt-0.5">
+              <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+              Solo registros con Aprobado Final (Verificado Cuaderno)
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2 sm:gap-3">
+            <Button 
+              variant="outline" 
+              onClick={() => window.print()} 
+              className="hidden md:flex border-border text-muted-foreground hover:bg-muted font-bold h-11 px-6 rounded-xl gap-2"
+            >
+              <Printer className="h-4 w-4" /> Imprimir
+            </Button>
+            <Button 
+              onClick={handleExportPdf} 
+              disabled={isExporting} 
+              className="bg-primary hover:bg-primary/90 text-white font-bold h-11 px-6 rounded-xl gap-2 shadow-lg"
+            >
+              {isExporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+              {isExporting ? "Generando PDF..." : "Guardar PDF"}
+            </Button>
+          </div>
+        </div>
 
+        <div className="flex flex-wrap items-center gap-2 pt-1">
+          <span className="text-[10px] font-black uppercase tracking-widest text-muted-foreground mr-1">Ordenar por:</span>
+          <Button
+            type="button"
+            size="sm"
+            variant={sortKey === "aprobadoFinalAt" ? "default" : "outline"}
+            onClick={() => handleSort("aprobadoFinalAt")}
+            className="min-h-[44px] sm:min-h-0 h-11 sm:h-9 px-3.5 rounded-xl text-[11px] font-black uppercase tracking-wider gap-1.5"
+          >
+            <History className="h-3.5 w-3.5 shrink-0" />
+            <span>Orden Cuaderno (Aprobación)</span>
+            {sortKey === "aprobadoFinalAt" && (sortDir === "asc" ? <ArrowUp className="h-3.5 w-3.5" /> : <ArrowDown className="h-3.5 w-3.5" />)}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant={sortKey === "loteNumero" ? "default" : "outline"}
+            onClick={() => handleSort("loteNumero")}
+            className="min-h-[44px] sm:min-h-0 h-11 sm:h-9 px-3.5 rounded-xl text-[11px] font-black uppercase tracking-wider gap-1.5"
+          >
+            <span>Lote</span>
+            {sortKey === "loteNumero" && (sortDir === "asc" ? <ArrowUp className="h-3.5 w-3.5" /> : <ArrowDown className="h-3.5 w-3.5" />)}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant={sortKey === "fecha" ? "default" : "outline"}
+            onClick={() => handleSort("fecha")}
+            className="min-h-[44px] sm:min-h-0 h-11 sm:h-9 px-3.5 rounded-xl text-[11px] font-black uppercase tracking-wider gap-1.5"
+          >
+            <span>Fecha</span>
+            {sortKey === "fecha" && (sortDir === "asc" ? <ArrowUp className="h-3.5 w-3.5" /> : <ArrowDown className="h-3.5 w-3.5" />)}
           </Button>
         </div>
       </div>
@@ -172,7 +234,15 @@ export function OperatorPayoutReport({ manualWorks, dateFrom, dateTo, selectedOp
           <Table className="w-full min-w-[980px] print:min-w-0 table-fixed border-collapse tabular-nums [&_th]:border [&_th]:border-border [&_td]:border [&_td]:border-border [&_th]:px-3 [&_th]:py-3 [&_td]:px-3 [&_td]:py-2.5 [&_th]:align-middle [&_td]:align-middle print:[&_th]:border-black print:[&_td]:border-black">
             <TableHeader className="bg-muted/50 print:bg-gray-100">
               <TableRow>
-                <TableHead className="w-[5%] text-[10px] font-black uppercase text-center">#</TableHead>
+                <TableHead
+                  onClick={() => handleSort("aprobadoFinalAt")}
+                  title="Ordenar por orden de aprobación en cuaderno"
+                  className="w-[5%] text-[10px] font-black uppercase text-center cursor-pointer group hover:bg-muted/80 transition-colors"
+                >
+                  <div className="flex items-center justify-center">
+                    # <SortIcon colKey="aprobadoFinalAt" />
+                  </div>
+                </TableHead>
                 <TableHead 
                   onClick={() => handleSort("fecha")}
                   className="w-[11%] text-[10px] font-black uppercase text-center cursor-pointer group hover:bg-muted/80 transition-colors"
