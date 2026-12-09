@@ -369,90 +369,72 @@ export default function ProduccionPage() {
     });
   }, [manualWorks, activeTab, searchTerm, searchOperator, manualSortKey, manualSortDir, lotMasterQtyMap]);
 
-  const handleReviewManualWork = async (workId: string, status: 'aprobado' | 'aprobado_final' | 'rechazado' | 'pendiente', price?: number) => {
+  const handleReviewManualWork = (workId: string, status: 'aprobado' | 'aprobado_final' | 'rechazado' | 'pendiente', price?: number) => {
     if (isReadOnly) return;
 
     const work = manualWorks.find(m => m.id === workId);
     if (!work) return;
 
-    // VALIDACIÓN DE SEGURIDAD CONTRA DUPLICADOS (Solo al aprobar desde Pendiente)
-    if (status === 'aprobado' && work.estado === 'pendiente') {
-      try {
-        // 1. Comprobar primero en la memoria local (O(N) ultra-rápido sin red)
-        const localApproved = manualWorks.filter(m =>
-          m.id !== workId &&
-          (m.estado === "aprobado" || m.estado === "aprobado_final") &&
-          String(m.loteNumero).trim().toUpperCase() === String(work.loteNumero).trim().toUpperCase() &&
-          String(m.proceso).trim().toUpperCase() === String(work.proceso).trim().toUpperCase() &&
-          String(m.operarioNombre || m.operarioId || "").trim().toUpperCase() === String(work.operarioNombre || work.operarioId || "").trim().toUpperCase() &&
-          Number(m.cantidad) === Number(work.cantidad)
-        );
+    const originalWork = { ...work };
+    const shouldVerifyDbDuplicate = status === 'aprobado' && work.estado === 'pendiente';
 
-        if (localApproved.length > 0) {
-          toast({
-            variant: "destructive",
-            title: "Error de Aprobación",
-            description: "Ya existe un registro aprobado para este lote, operario y cantidad."
-          });
-          return;
-        }
+    // 1. VALIDACIÓN INSTANTÁNEA EN MEMORIA LOCAL (0 ms, sin bloquear por red)
+    if (shouldVerifyDbDuplicate) {
+      const targetLote = String(work.loteNumero || "").trim().toUpperCase();
+      const targetProceso = String(work.proceso || "").trim().toUpperCase();
+      const targetOperario = String(work.operarioNombre || work.operarioId || "").trim().toUpperCase();
+      const targetCantidad = Number(work.cantidad);
 
-        // 2. Comprobación ligera en Firestore
-        const q = query(
-          collection(db, "manualidades"),
-          where("loteNumero", "==", work.loteNumero),
-          where("proceso", "==", work.proceso),
-          where("operarioNombre", "==", work.operarioNombre || work.operarioId || ""),
-          where("estado", "in", ["aprobado", "aprobado_final"])
-        );
-        const querySnapshot = await getDocs(q);
-        const isDuplicateInDb = querySnapshot.docs.some(docSnap => docSnap.id !== workId && Number(docSnap.data().cantidad) === Number(work.cantidad));
+      const hasLocalDuplicate = manualWorks.some(m =>
+        m.id !== workId &&
+        (m.estado === "aprobado" || m.estado === "aprobado_final") &&
+        String(m.loteNumero || "").trim().toUpperCase() === targetLote &&
+        String(m.proceso || "").trim().toUpperCase() === targetProceso &&
+        String(m.operarioNombre || m.operarioId || "").trim().toUpperCase() === targetOperario &&
+        Number(m.cantidad) === targetCantidad
+      );
 
-        if (isDuplicateInDb) {
-          toast({
-            variant: "destructive",
-            title: "Error de Aprobación",
-            description: "Ya está registrado y aprobado en el sistema."
-          });
-          return;
-        }
-      } catch (error) {
-        console.warn("Verificación de duplicados completada con advertencia:", error);
+      if (hasLocalDuplicate) {
+        toast({
+          variant: "destructive",
+          title: "Error de Aprobación",
+          description: "Ya existe un registro aprobado para este lote, operario y cantidad."
+        });
+        return;
       }
     }
-    
-    // 1. Guardar copia del estado previo de manualWorks para posibilitar rollback en caso de fallo
-    const previousManualWorks = [...manualWorks];
 
     // Calcular valores optimistas
-    let precioFinal = price;
-    let totalFinal = work?.total || 0;
-
+    const precioFinal = price;
+    let totalFinal = work.total || 0;
     if ((status === 'aprobado' || status === 'aprobado_final') && price !== undefined) {
-      totalFinal = price * (work?.cantidad || 0);
+      totalFinal = price * (work.cantidad || 0);
     }
 
-    // 2. ACTUALIZACIÓN OPTIMISTA INSTANTÁNEA (En memoria + sincronización de caché)
-    const nextManualWorks = manualWorks.map(m => {
-      if (m.id === workId) {
+    const currentPeriodKey = busquedaGlobal
+      ? "GLOBAL"
+      : `${selectedDate.getFullYear()}-${String(selectedDate.getMonth() + 1).padStart(2, "0")}`;
+    const reviewerName = user?.displayName || "Sistema";
+    const nowDate = new Date();
+
+    // 2. ACTUALIZACIÓN OPTIMISTA INSTANTÁNEA (0 ms, funcional para soportar clics rápidos consecutivos)
+    setManualWorks(prev => {
+      const next = prev.map(m => {
+        if (m.id !== workId) return m;
         return {
           ...m,
           estado: status,
           precioUnitario: precioFinal !== undefined ? precioFinal : m.precioUnitario,
           total: precioFinal !== undefined ? totalFinal : m.total,
-          reviewedBy: status !== 'pendiente' ? (user?.displayName || "Sistema") : null,
-          reviewedAt: status !== 'pendiente' ? new Date() : null,
-          aprobadoFinalBy: status === 'aprobado_final' ? (user?.displayName || "Sistema") : null,
-          aprobadoFinalAt: status === 'aprobado_final' ? new Date() : null
+          reviewedBy: status !== 'pendiente' ? reviewerName : null,
+          reviewedAt: status !== 'pendiente' ? nowDate : null,
+          aprobadoFinalBy: status === 'aprobado_final' ? reviewerName : null,
+          aprobadoFinalAt: status === 'aprobado_final' ? nowDate : null
         };
-      }
-      return m;
+      });
+      setCachedManualWorks(user?.uid, user?.role, currentPeriodKey, next);
+      return next;
     });
-    const currentPeriodKey = busquedaGlobal
-      ? "GLOBAL"
-      : `${selectedDate.getFullYear()}-${String(selectedDate.getMonth() + 1).padStart(2, "0")}`;
-    setManualWorks(nextManualWorks);
-    setCachedManualWorks(user?.uid, user?.role, currentPeriodKey, nextManualWorks);
 
     // Notificación inmediata al usuario
     const toastTitle = status === 'aprobado_final' 
@@ -464,64 +446,91 @@ export default function ProduccionPage() {
       : "Lote devuelto a Pendientes";
     toast({ title: toastTitle });
 
-    try {
-      const updates: any = { 
-        estado: status, 
-        updatedAt: serverTimestamp()
-      };
-
-      if (status === 'aprobado_final') {
-        updates.aprobadoFinalBy = user?.displayName || "Sistema";
-        updates.aprobadoFinalAt = serverTimestamp();
-      } else if (status === 'aprobado') {
-        updates.reviewedBy = user?.displayName || "Sistema";
-        updates.reviewedAt = serverTimestamp();
-        updates.fechaAprobacion = serverTimestamp();
-        updates.aprobadoFinalBy = null;
-        updates.aprobadoFinalAt = null;
-      } else if (status === 'pendiente') {
-        updates.reviewedBy = null;
-        updates.reviewedAt = null;
-        updates.fechaAprobacion = null;
-        updates.aprobadoFinalBy = null;
-        updates.aprobadoFinalAt = null;
-      } else if (status === 'rechazado') {
-        updates.reviewedBy = user?.displayName || "Sistema";
-        updates.reviewedAt = serverTimestamp();
-        updates.aprobadoFinalBy = null;
-        updates.aprobadoFinalAt = null;
-      }
-
-      if ((status === 'aprobado' || status === 'aprobado_final') && price !== undefined) {
-        updates.precioUnitario = price;
-        updates.total = totalFinal;
-      }
-
-      // 3. Ejecución en segundo plano (Background ultrarrápido sin recarga masiva)
-      updateDoc(doc(db, "manualidades", workId), updates)
-        .catch((error) => {
-          console.error("Error asincrónico al sincronizar en Firestore:", error);
-          // Rollback local por fallo de red o permisos
-          setManualWorks(previousManualWorks);
-          invalidateManualWorksCache(user?.uid, user?.role);
-          toast({ 
-            variant: "destructive", 
-            title: "Error al actualizar en Firestore", 
-            description: "No se pudo sincronizar el cambio. Se revirtió el estado del lote." 
-          });
-        });
-
-    } catch (error) {
-      console.error("Error sincrónico al preparar actualización:", error);
-      // Rollback local por cualquier error inesperado
-      setManualWorks(previousManualWorks);
-      invalidateManualWorksCache(user?.uid, user?.role);
-      toast({ 
-        variant: "destructive", 
-        title: "Error de ejecución", 
-        description: "Se ha revertido el estado local del lote." 
+    // Rollback quirúrgico: solo revierte este registro específico sin afectar otros clics rápidos
+    const rollbackSingleWork = (errorTitle: string, errorDescription: string) => {
+      setManualWorks(prev => {
+        const reverted = prev.map(m => (m.id === workId ? originalWork : m));
+        setCachedManualWorks(user?.uid, user?.role, currentPeriodKey, reverted);
+        return reverted;
       });
-    }
+      toast({
+        variant: "destructive",
+        title: errorTitle,
+        description: errorDescription
+      });
+    };
+
+    // 3. SINCRONIZACIÓN ASÍNCRONA EN SEGUNDO PLANO (No bloquea la interfaz)
+    void (async () => {
+      try {
+        if (shouldVerifyDbDuplicate) {
+          try {
+            const q = query(
+              collection(db, "manualidades"),
+              where("loteNumero", "==", work.loteNumero),
+              where("proceso", "==", work.proceso),
+              where("operarioNombre", "==", work.operarioNombre || work.operarioId || ""),
+              where("estado", "in", ["aprobado", "aprobado_final"])
+            );
+            const querySnapshot = await getDocs(q);
+            const isDuplicateInDb = querySnapshot.docs.some(
+              docSnap => docSnap.id !== workId && Number(docSnap.data().cantidad) === Number(work.cantidad)
+            );
+
+            if (isDuplicateInDb) {
+              rollbackSingleWork(
+                "Error de Aprobación",
+                `El lote ${work.loteNumero} ya está registrado y aprobado en el sistema.`
+              );
+              return;
+            }
+          } catch (dupError) {
+            console.warn("Verificación de duplicados completada con advertencia:", dupError);
+          }
+        }
+
+        const updates: any = { 
+          estado: status, 
+          updatedAt: serverTimestamp()
+        };
+
+        if (status === 'aprobado_final') {
+          updates.aprobadoFinalBy = reviewerName;
+          updates.aprobadoFinalAt = serverTimestamp();
+        } else if (status === 'aprobado') {
+          updates.reviewedBy = reviewerName;
+          updates.reviewedAt = serverTimestamp();
+          updates.fechaAprobacion = serverTimestamp();
+          updates.aprobadoFinalBy = null;
+          updates.aprobadoFinalAt = null;
+        } else if (status === 'pendiente') {
+          updates.reviewedBy = null;
+          updates.reviewedAt = null;
+          updates.fechaAprobacion = null;
+          updates.aprobadoFinalBy = null;
+          updates.aprobadoFinalAt = null;
+        } else if (status === 'rechazado') {
+          updates.reviewedBy = reviewerName;
+          updates.reviewedAt = serverTimestamp();
+          updates.aprobadoFinalBy = null;
+          updates.aprobadoFinalAt = null;
+        }
+
+        if ((status === 'aprobado' || status === 'aprobado_final') && price !== undefined) {
+          updates.precioUnitario = price;
+          updates.total = totalFinal;
+        }
+
+        await updateDoc(doc(db, "manualidades", workId), updates);
+      } catch (error) {
+        console.error("Error asincrónico al sincronizar en Firestore:", error);
+        invalidateManualWorksCache(user?.uid, user?.role);
+        rollbackSingleWork(
+          "Error al actualizar en Firestore",
+          `No se pudo sincronizar el lote ${work.loteNumero}. Se revirtió su estado.`
+        );
+      }
+    })();
   };
 
   const handleUpdateManualWork = useCallback(async (workId: string, data: any) => {
