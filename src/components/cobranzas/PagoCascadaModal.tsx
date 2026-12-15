@@ -38,6 +38,7 @@ import {
   DollarSign,
   Wallet,
   FileMinus,
+  FilePlus2,
   Users,
   Loader2,
   AlertTriangle,
@@ -92,6 +93,7 @@ const MONTHS = [
 const TIPOS_TRANSACCION = [
   { value: "Pago", label: "Pago Ordinario", icon: Wallet },
   { value: "Nota de Crédito", label: "Nota de Crédito", icon: FileMinus },
+  { value: "Nota de Débito", label: "Nota de Débito", icon: FilePlus2 },
   { value: "Retención", label: "Retención de Impuestos", icon: Layers },
   { value: "Descuento Pronto Pago", label: "Descuento Pronto Pago", icon: Sparkles },
   { value: "Otro Ajuste", label: "Otro Ajuste a Favor", icon: Layers }
@@ -292,17 +294,21 @@ export function PagoCascadaModal({
     };
   }, [pendingDocumentsFIFO, montoTotalNumber]);
 
+  const isNotaDebito = tipoTransaccion === "Nota de Débito";
+
   const handleConfirmCascade = async () => {
     if (montoTotalNumber <= 0) {
       toast({
         variant: "destructive",
         title: "Monto inválido",
-        description: "Ingresa un monto mayor a 0 para realizar la cobranza."
+        description: isNotaDebito
+          ? "Ingresa un monto mayor a 0 para registrar la Nota de Débito."
+          : "Ingresa un monto mayor a 0 para realizar la cobranza."
       });
       return;
     }
 
-    if (cascadeDistribution.totalAplicado <= 0) {
+    if (!isNotaDebito && cascadeDistribution.totalAplicado <= 0) {
       toast({
         variant: "destructive",
         title: "Sin deudas pendientes",
@@ -315,7 +321,7 @@ export function PagoCascadaModal({
       toast({
         variant: "destructive",
         title: "Fecha no permitida",
-        description: "Los cobros deben registrarse a partir del 01 de enero de 2026."
+        description: "Los movimientos deben registrarse a partir del 01 de enero de 2026."
       });
       return;
     }
@@ -327,6 +333,50 @@ export function PagoCascadaModal({
       const nowLocal = Timestamp.now();
       const currentUser = user?.displayName || user?.email || "Administrador";
       const fechaTx = Timestamp.fromDate(fechaPago || new Date());
+
+      if (isNotaDebito) {
+        const globalPaymentRef = doc(collection(db, "payments"));
+        const paymentId = globalPaymentRef.id;
+        const montoCargo = Number(montoTotalNumber.toFixed(2));
+        const numDocClean = numeroDocumento.trim();
+
+        const debitNoteData: any = {
+          id: paymentId,
+          tipoTransaccion: "Nota de Débito",
+          metodoPago: "",
+          monto: montoCargo,
+          fechaTransaccion: fechaTx,
+          descripcion: descripcion.trim()
+            ? descripcion.trim()
+            : `Nota de Débito Directa (Periodo ${selectedMonth}/${selectedYear})`,
+          ...(numDocClean ? { numeroDocumento: numDocClean } : {}),
+          fechaRegistro: nowLocal,
+          registradoPor: currentUser,
+          clienteId: client.id,
+          clientId: client.id,
+          clienteNombre: client.displayName || client.name || "Socio",
+          origen: "nota_debito_directa",
+          facturaId: "NOTA_DEBITO_DIRECTA",
+          numeroFactura: numDocClean || "NOTA DE DÉBITO",
+          migrado: false,
+          createdAt: nowServer
+        };
+
+        batch.set(globalPaymentRef, debitNoteData);
+        await batch.commit();
+
+        toast({
+          title: "¡Nota de Débito Registrada!",
+          description: `Se cargó una Nota de Débito por $${montoCargo.toFixed(2)} a la cuenta de ${client?.displayName || client?.name || "socio"}.`
+        });
+
+        setMontoTotalInput("");
+        setNumeroDocumento("");
+        setDescripcion("");
+        onClose();
+        if (onSuccess) onSuccess();
+        return;
+      }
 
       const affectedRows = cascadeDistribution.rows.filter(r => r.montoAplicado > 0.009);
 
@@ -432,7 +482,7 @@ export function PagoCascadaModal({
     }
   };
 
-  const isNotaOrRet = tipoTransaccion === "Nota de Crédito" || tipoTransaccion === "Retención";
+  const isNotaOrRet = tipoTransaccion === "Nota de Crédito" || tipoTransaccion === "Nota de Débito" || tipoTransaccion === "Retención";
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
@@ -581,9 +631,9 @@ export function PagoCascadaModal({
 
             {/* 4. Monto Total a Aplicar */}
             <div className="md:col-span-4 space-y-1.5">
-              <Label className="text-[10px] font-black uppercase text-emerald-800 dark:text-emerald-400 tracking-wider ml-1 flex items-center justify-between">
-                <span>Monto Total a Cobrar ($)</span>
-                {cascadeDistribution.totalDeudaPendiente > 0 && (
+              <Label className={`text-[10px] font-black uppercase tracking-wider ml-1 flex items-center justify-between ${isNotaDebito ? "text-purple-700 dark:text-purple-400" : "text-emerald-800 dark:text-emerald-400"}`}>
+                <span>{isNotaDebito ? "Monto Nota de Débito ($)" : "Monto Total a Cobrar ($)"}</span>
+                {!isNotaDebito && cascadeDistribution.totalDeudaPendiente > 0 && (
                   <button
                     type="button"
                     onClick={() => setMontoTotalInput(cascadeDistribution.totalDeudaPendiente.toFixed(2))}
@@ -601,7 +651,7 @@ export function PagoCascadaModal({
                   placeholder="0.00"
                   value={montoTotalInput}
                   onChange={(e) => setMontoTotalInput(e.target.value)}
-                  className="pl-8 h-12 bg-background font-black text-xl text-emerald-600 dark:text-emerald-400 rounded-xl"
+                  className={`pl-8 h-12 bg-background font-black text-xl rounded-xl ${isNotaDebito ? "text-purple-600 dark:text-purple-400" : "text-emerald-600 dark:text-emerald-400"}`}
                   autoFocus
                 />
               </div>
@@ -629,10 +679,12 @@ export function PagoCascadaModal({
             ) : (
               <div className="md:col-span-4 space-y-1.5 flex flex-col justify-center">
                 <span className="text-[10px] font-black uppercase text-purple-700 dark:text-purple-400 tracking-wider">
-                  Ajuste Contable
+                  {isNotaDebito ? "Cargo Contable (N/D)" : "Ajuste Contable"}
                 </span>
                 <p className="text-xs text-muted-foreground">
-                  Se distribuirá como crédito contable sin generar egreso de caja.
+                  {isNotaDebito
+                    ? "Se registrará como Nota de Débito sumando al saldo del socio (columna N/D)."
+                    : "Se distribuirá como crédito contable sin generar egreso de caja."}
                 </p>
               </div>
             )}
@@ -643,12 +695,27 @@ export function PagoCascadaModal({
                 N° Documento / Referencia
               </Label>
               <Input
-                placeholder="Ej. NC-001 / Depósito 9876"
+                placeholder={isNotaDebito ? "Ej. ND-001 / Ajuste saldo" : "Ej. NC-001 / Depósito 9876"}
                 value={numeroDocumento}
                 onChange={(e) => setNumeroDocumento(e.target.value)}
                 className="h-12 bg-background font-bold text-xs rounded-xl"
               />
             </div>
+
+            {/* Descripción / Motivo para Nota de Débito */}
+            {isNotaDebito && (
+              <div className="md:col-span-12 space-y-1.5 pt-2 border-t border-border/60 animate-in fade-in">
+                <Label className="text-[10px] font-black uppercase text-muted-foreground tracking-wider ml-1">
+                  Descripción / Motivo de la Nota de Débito (Opcional)
+                </Label>
+                <Input
+                  placeholder="Ej. Ajuste de centavos, recargo, diferencia de facturación..."
+                  value={descripcion}
+                  onChange={(e) => setDescripcion(e.target.value)}
+                  className="h-11 bg-background font-bold text-xs rounded-xl"
+                />
+              </div>
+            )}
 
             {/* Campos especiales si es Cheque */}
             {metodoPago === "Cheque" && !isNotaOrRet && (
@@ -684,6 +751,44 @@ export function PagoCascadaModal({
             )}
           </div>
 
+          {isNotaDebito ? (
+            <div className="p-5 bg-purple-500/10 border border-purple-500/30 rounded-2xl space-y-4">
+              <div className="flex items-center gap-3">
+                <div className="h-10 w-10 rounded-xl bg-purple-600 text-white flex items-center justify-center shrink-0">
+                  <FilePlus2 className="h-5 w-5" />
+                </div>
+                <div>
+                  <h5 className="text-xs font-black uppercase tracking-wider text-purple-800 dark:text-purple-300">
+                    Registro Directo de Nota de Débito (N/D)
+                  </h5>
+                  <p className="text-xs text-muted-foreground">
+                    Este movimiento se suma como cargo al estado de cuenta de <strong>{client?.displayName || client?.name}</strong> y se reflejará en la columna <strong>N/D</strong>. No requiere facturas pendientes.
+                  </p>
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="p-3.5 bg-card rounded-xl border border-border">
+                  <span className="text-[9px] font-black uppercase text-muted-foreground block">Deuda Pendiente Actual</span>
+                  <span className="text-xl font-black text-foreground">
+                    ${cascadeDistribution.totalDeudaPendiente.toFixed(2)}
+                  </span>
+                </div>
+                <div className="p-3.5 bg-purple-600/10 rounded-xl border border-purple-500/30">
+                  <span className="text-[9px] font-black uppercase text-purple-800 dark:text-purple-300 block">Cargo Nota de Débito (+)</span>
+                  <span className="text-xl font-black text-purple-700 dark:text-purple-300">
+                    +${montoTotalNumber.toFixed(2)}
+                  </span>
+                </div>
+                <div className="p-3.5 bg-card rounded-xl border border-border">
+                  <span className="text-[9px] font-black uppercase text-muted-foreground block">Nuevo Saldo Estimado</span>
+                  <span className="text-xl font-black text-rose-600 dark:text-rose-400">
+                    ${(cascadeDistribution.totalDeudaPendiente + montoTotalNumber).toFixed(2)}
+                  </span>
+                </div>
+              </div>
+            </div>
+          ) : (
+          <>
           {/* Opciones de alcance FIFO */}
           <div className="flex flex-wrap items-center justify-between gap-4 p-4 bg-muted/10 border border-border rounded-2xl">
             <div className="flex items-center gap-2">
@@ -833,9 +938,11 @@ export function PagoCascadaModal({
               </Table>
             </div>
           </div>
+          </>
+          )}
         </div>
 
-        <DialogFooter className="p-6 border-t border-border bg-muted/20 flex flex-col sm:flex-row items-center justify-between gap-4">
+        <DialogFooter className="p-6 border-t border-border bg-muted/20 flex flex-col sm:flex-row items-center justify-between gap-4 shrink-0">
           <div className="flex items-center gap-2 text-xs text-muted-foreground">
             <AlertTriangle className="h-4 w-4 text-amber-500" />
             <span>Al confirmar, se actualizarán los saldos y se registrará la trazabilidad completa.</span>
@@ -852,19 +959,25 @@ export function PagoCascadaModal({
             </Button>
             <Button
               type="button"
-              disabled={isSubmitting || cascadeDistribution.totalAplicado <= 0}
+              disabled={isSubmitting || (isNotaDebito ? montoTotalNumber <= 0 : cascadeDistribution.totalAplicado <= 0)}
               onClick={handleConfirmCascade}
-              className="h-12 px-8 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-black uppercase text-xs shadow-lg shadow-emerald-600/20 gap-2"
+              className={`h-12 px-8 text-white rounded-xl font-black uppercase text-xs shadow-lg gap-2 ${
+                isNotaDebito
+                  ? "bg-purple-600 hover:bg-purple-700 shadow-purple-600/20"
+                  : "bg-emerald-600 hover:bg-emerald-700 shadow-emerald-600/20"
+              }`}
             >
               {isSubmitting ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin" />
-                  Procesando Cascada...
+                  {isNotaDebito ? "Registrando N/D..." : "Procesando Cascada..."}
                 </>
               ) : (
                 <>
                   <CheckCircle2 className="h-4 w-4" />
-                  Confirmar Cobro FIFO (${cascadeDistribution.totalAplicado.toFixed(2)})
+                  {isNotaDebito
+                    ? `Confirmar Nota de Débito ($${montoTotalNumber.toFixed(2)})`
+                    : `Confirmar Cobro FIFO ($${cascadeDistribution.totalAplicado.toFixed(2)})`}
                 </>
               )}
             </Button>
