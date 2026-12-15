@@ -1415,14 +1415,14 @@ export default function ControlFinancieroPrivadoPage() {
       {/* MODAL: REGISTRAR / EDITAR MOVIMIENTO */}
       {/* ============================================================== */}
       <Dialog open={isRegisterOpen} onOpenChange={setIsRegisterOpen}>
-        <DialogContent className="max-w-2xl p-0 rounded-3xl overflow-hidden border-none shadow-2xl bg-card">
+        <DialogContent className="max-w-2xl p-0 gap-0 rounded-3xl overflow-hidden border-none shadow-2xl bg-card flex flex-col max-h-[90dvh]">
           {/* Header con pestañas de tipo */}
-          <div className="p-6 pb-4 bg-muted/30 border-b border-border space-y-4">
-            <div className="flex items-center justify-between">
-              <DialogTitle className="text-lg font-black uppercase tracking-tight text-foreground">
+          <div className="p-5 sm:p-6 pb-4 bg-muted/30 border-b border-border space-y-4 shrink-0">
+            <div className="flex items-center justify-between gap-3 pr-10">
+              <DialogTitle className="text-base sm:text-lg font-black uppercase tracking-tight text-foreground">
                 {editingMovement ? "Editar Movimiento Financiero" : "Registrar Movimiento Financiero"}
               </DialogTitle>
-              <Badge variant="outline" className="text-[10px] font-black uppercase">
+              <Badge variant="outline" className="text-[10px] font-black uppercase shrink-0">
                 {editingMovement ? "Modo Edición" : "Nuevo Registro"}
               </Badge>
             </div>
@@ -1466,7 +1466,7 @@ export default function ControlFinancieroPrivadoPage() {
           </div>
 
           {/* Cuerpo del Formulario */}
-          <div className="p-6 space-y-4 max-h-[70vh] overflow-y-auto">
+          <div className="p-5 sm:p-6 space-y-4 flex-1 min-h-0 overflow-y-auto">
             {/* Fila: Fecha y Valor */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-1.5">
@@ -1622,7 +1622,7 @@ export default function ControlFinancieroPrivadoPage() {
           </div>
 
           {/* Footer */}
-          <DialogFooter className="p-6 bg-muted/20 border-t border-border flex gap-3">
+          <DialogFooter className="p-5 sm:p-6 bg-muted/20 border-t border-border flex gap-3 shrink-0">
             <Button
               variant="ghost"
               disabled={savingRecord}

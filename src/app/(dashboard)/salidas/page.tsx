@@ -1551,26 +1551,26 @@ export default function SalidasPage() {
 
       {/* MODAL: CANTIDADES DE LOTE */}
       <Dialog open={isQtyModalOpen} onOpenChange={setIsQtyModalOpen}>
-        <DialogContent className="max-w-lg p-0 rounded-2xl overflow-hidden border-none shadow-xl bg-card">
-          <div className={cn("p-5 text-white flex items-center justify-between transition-colors duration-300", foundLotResult?.isReviewed ? "bg-emerald-600" : "bg-primary")}>
-            <div className="flex items-center gap-3">
-              <div className="h-10 w-10 rounded-xl bg-white/20 flex items-center justify-center">
+        <DialogContent className="max-w-xl p-0 gap-0 rounded-2xl overflow-hidden border-none shadow-xl bg-card flex flex-col max-h-[90dvh]">
+          <div className={cn("p-5 pr-14 text-white flex items-center justify-between gap-3 shrink-0 transition-colors duration-300", foundLotResult?.isReviewed ? "bg-emerald-600" : "bg-primary")}>
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="h-10 w-10 shrink-0 rounded-xl bg-white/20 flex items-center justify-center">
                 {foundLotResult?.isReviewed ? <ShieldCheck className="h-5 w-5 text-white animate-pulse" /> : <Shirt className="h-5 w-5" />}
               </div>
-              <div>
-                <DialogTitle className="text-lg font-black uppercase tracking-tight">
+              <div className="min-w-0">
+                <DialogTitle className="text-base sm:text-lg font-black uppercase tracking-tight text-white">
                   {foundLotResult?.isReviewed ? "Lote Auditado y Confirmado" : "Confirmar Cantidad"}
                 </DialogTitle>
                 <p className="text-[9px] font-bold uppercase opacity-80 mt-0.5">LOTE: {foundLotResult?.lotNumber}</p>
               </div>
             </div>
             {foundLotResult?.isReviewed && (
-              <Badge className="bg-white text-emerald-700 hover:bg-white border-none font-bold uppercase text-[9px] px-2.5 py-1">
+              <Badge className="bg-white text-emerald-700 hover:bg-white border-none font-bold uppercase text-[9px] px-2.5 py-1 shrink-0">
                 Auditoría OK
               </Badge>
             )}
           </div>
-          <div className="p-6 space-y-6">
+          <div className="p-5 sm:p-6 space-y-5 overflow-y-auto flex-1 min-h-0">
             {foundLotResult?.historicalTotal > 0 && (
               <div className="flex items-start gap-2.5 p-3.5 bg-amber-500/10 border border-amber-500/30 rounded-xl text-amber-700 text-xs font-bold animate-in fade-in">
                 <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600 mt-0.5" />
