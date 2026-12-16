@@ -790,19 +790,19 @@ export default function CobranzasPage() {
             <Label className="text-[10px] font-black uppercase ml-1">Socio Industrial</Label>
             <Popover open={clientComboOpen} onOpenChange={setClientComboOpen}>
               <PopoverTrigger asChild>
-                <Button variant="outline" className="w-full h-12 erp-input bg-card justify-between text-left font-bold text-xs">
-                  {clients.find(c => c.id === selectedClientId)?.displayName || "Seleccione un socio..."}
-                  <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50 text-primary" />
+                <Button variant="outline" className="w-full h-12 erp-input bg-card justify-between text-left font-bold text-xs gap-2">
+                  <span className="truncate">{clients.find(c => c.id === selectedClientId)?.displayName || "Seleccione un socio..."}</span>
+                  <ChevronsUpDown className="h-4 w-4 shrink-0 opacity-50 text-primary" />
                 </Button>
               </PopoverTrigger>
-              <PopoverContent className="w-[min(300px,calc(100vw-2rem))] p-4 rounded-2xl bg-card border border-border shadow-2xl space-y-3 z-[100]" align="start">
+              <PopoverContent className="w-[min(460px,calc(100vw-2rem))] p-4 rounded-2xl bg-card border border-border shadow-2xl space-y-3 z-[100]" align="start">
                 <Input
                   placeholder="Buscar socio..."
                   value={clientSearchQuery}
                   onChange={(e) => setClientSearchQuery(e.target.value)}
                   className="h-10 font-bold"
                 />
-                <ScrollArea className="h-[250px]">
+                <ScrollArea className="h-[320px]">
                   <div className="space-y-1 pr-2">
                     {clients
                       .filter(c => c.displayName.toLowerCase().includes(clientSearchQuery.toLowerCase()))
@@ -819,7 +819,7 @@ export default function CobranzasPage() {
                             setClientSearchQuery("");
                           }}
                           className={cn(
-                            "w-full justify-start text-xs font-bold h-10 px-4 rounded-xl text-left truncate block",
+                            "w-full justify-start text-xs font-bold min-h-[40px] h-auto py-2 px-3 rounded-xl text-left whitespace-normal break-words leading-snug",
                             selectedClientId === c.id ? "bg-primary text-white hover:bg-primary/95" : "hover:bg-muted/50"
                           )}
                         >
