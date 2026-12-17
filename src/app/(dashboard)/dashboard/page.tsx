@@ -13,7 +13,9 @@ import {
   Database,
   User,
   AlertCircle,
-  AlertTriangle
+  AlertTriangle,
+  ChevronDown,
+  ChevronUp
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -96,6 +98,9 @@ export default function DashboardPage() {
   const userRef = useRef(user);
   userRef.current = user;
   const [fixingTypo, setFixingTypo] = useState(false);
+  const [expandedBilling, setExpandedBilling] = useState(false);
+  const [expandedSamples, setExpandedSamples] = useState(false);
+  const [expandedCollections, setExpandedCollections] = useState(false);
   const currentYear = new Date().getFullYear();
   const currentMonth = new Date().getMonth();
 
@@ -393,7 +398,7 @@ export default function DashboardPage() {
           return "S/L";
         };
 
-        for (let i = 0; i < 5; i++) {
+        for (let i = 0; i < 12; i++) {
           const d = new Date(today.getFullYear(), today.getMonth() - i, 1);
           const label = `${d.toLocaleString('es-ES', { month: 'long' })} ${d.getFullYear()}`.toUpperCase();
           
@@ -558,7 +563,7 @@ export default function DashboardPage() {
         const statsArr = [];
         const safePayments = paymentsRaw || [];
 
-        for (let i = 0; i < 5; i++) {
+        for (let i = 0; i < 12; i++) {
           const d = new Date(today.getFullYear(), today.getMonth() - i, 1);
           const label = `${d.toLocaleString('es-ES', { month: 'long' })} ${d.getFullYear()}`.toUpperCase();
 
@@ -935,13 +940,29 @@ export default function DashboardPage() {
           </div>
 
           {/* Fila 2: Progreso */}
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 items-start">
             <Card className="bg-card border-border shadow-premium rounded-[2.5rem] overflow-hidden">
-              <CardHeader className="px-10 pt-10 pb-4">
+              <CardHeader className="px-6 sm:px-10 pt-8 sm:pt-10 pb-4 flex flex-row items-center justify-between gap-2 space-y-0">
                 <CardTitle className="text-sm font-black uppercase tracking-widest text-foreground">Estado de Facturación (Producción)</CardTitle>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  onClick={() => {
+                    const next = !expandedBilling;
+                    setExpandedBilling(next);
+                    if (next && (stats.metrics.billingStats?.length || 0) <= 5 && !refreshing) {
+                      handleRefresh();
+                    }
+                  }}
+                  title={expandedBilling ? "Mostrar últimos 5 meses" : "Desplegar resto de meses"}
+                  className="h-9 w-9 rounded-xl text-muted-foreground hover:text-primary hover:bg-primary/10 shrink-0"
+                >
+                  {expandedBilling ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+                </Button>
               </CardHeader>
-              <CardContent className="px-10 pb-10 space-y-8">
-                {stats.metrics.billingStats.map((item, i) => (
+              <CardContent className="px-6 sm:px-10 pb-8 sm:pb-10 space-y-8">
+                {(expandedBilling ? stats.metrics.billingStats : stats.metrics.billingStats.slice(0, 5)).map((item, i) => (
                   <div key={i} className="space-y-3">
                     <div className="flex justify-between items-center text-[10px] font-black uppercase tracking-widest">
                       <span className="text-muted-foreground">{item.month}</span>
@@ -954,15 +975,54 @@ export default function DashboardPage() {
                     </div>
                   </div>
                 ))}
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !expandedBilling;
+                    setExpandedBilling(next);
+                    if (next && (stats.metrics.billingStats?.length || 0) <= 5 && !refreshing) {
+                      handleRefresh();
+                    }
+                  }}
+                  className="w-full pt-2 border-t border-border/60 flex items-center justify-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-muted-foreground hover:text-primary transition-colors min-h-[36px]"
+                >
+                  {expandedBilling ? (
+                    <>
+                      <span>Ocultar meses anteriores</span>
+                      <ChevronUp className="h-3.5 w-3.5" />
+                    </>
+                  ) : (
+                    <>
+                      <span>Ver resto de meses</span>
+                      <ChevronDown className="h-3.5 w-3.5" />
+                    </>
+                  )}
+                </button>
               </CardContent>
             </Card>
 
             <Card className="bg-card border-border shadow-premium rounded-[2.5rem] overflow-hidden">
-              <CardHeader className="px-10 pt-10 pb-4">
+              <CardHeader className="px-6 sm:px-10 pt-8 sm:pt-10 pb-4 flex flex-row items-center justify-between gap-2 space-y-0">
                 <CardTitle className="text-sm font-black uppercase tracking-widest text-foreground">Facturación de Muestras Técnicas</CardTitle>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  onClick={() => {
+                    const next = !expandedSamples;
+                    setExpandedSamples(next);
+                    if (next && (stats.metrics.sampleStats?.length || 0) <= 5 && !refreshing) {
+                      handleRefresh();
+                    }
+                  }}
+                  title={expandedSamples ? "Mostrar últimos 5 meses" : "Desplegar resto de meses"}
+                  className="h-9 w-9 rounded-xl text-muted-foreground hover:text-primary hover:bg-primary/10 shrink-0"
+                >
+                  {expandedSamples ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+                </Button>
               </CardHeader>
-              <CardContent className="px-10 pb-10 space-y-8">
-                {stats.metrics.sampleStats.map((item, i) => (
+              <CardContent className="px-6 sm:px-10 pb-8 sm:pb-10 space-y-8">
+                {(expandedSamples ? stats.metrics.sampleStats : stats.metrics.sampleStats.slice(0, 5)).map((item, i) => (
                   <div key={i} className="space-y-3">
                     <div className="flex justify-between items-center text-[10px] font-black uppercase tracking-widest">
                       <span className="text-muted-foreground">{item.month}</span>
@@ -975,16 +1035,55 @@ export default function DashboardPage() {
                     </div>
                   </div>
                 ))}
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !expandedSamples;
+                    setExpandedSamples(next);
+                    if (next && (stats.metrics.sampleStats?.length || 0) <= 5 && !refreshing) {
+                      handleRefresh();
+                    }
+                  }}
+                  className="w-full pt-2 border-t border-border/60 flex items-center justify-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-muted-foreground hover:text-primary transition-colors min-h-[36px]"
+                >
+                  {expandedSamples ? (
+                    <>
+                      <span>Ocultar meses anteriores</span>
+                      <ChevronUp className="h-3.5 w-3.5" />
+                    </>
+                  ) : (
+                    <>
+                      <span>Ver resto de meses</span>
+                      <ChevronDown className="h-3.5 w-3.5" />
+                    </>
+                  )}
+                </button>
               </CardContent>
             </Card>
 
             {/* NUEVA TARJETA: ESTADO DE COBROS */}
             <Card className="bg-card border-border shadow-premium rounded-[2.5rem] overflow-hidden">
-              <CardHeader className="px-10 pt-10 pb-4">
+              <CardHeader className="px-6 sm:px-10 pt-8 sm:pt-10 pb-4 flex flex-row items-center justify-between gap-2 space-y-0">
                 <CardTitle className="text-sm font-black uppercase tracking-widest text-foreground">ESTADO DE COBROS</CardTitle>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  onClick={() => {
+                    const next = !expandedCollections;
+                    setExpandedCollections(next);
+                    if (next && (stats.metrics.collectionStats?.length || 0) <= 5 && !refreshing) {
+                      handleRefresh();
+                    }
+                  }}
+                  title={expandedCollections ? "Mostrar últimos 5 meses" : "Desplegar resto de meses"}
+                  className="h-9 w-9 rounded-xl text-muted-foreground hover:text-primary hover:bg-primary/10 shrink-0"
+                >
+                  {expandedCollections ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+                </Button>
               </CardHeader>
-              <CardContent className="px-10 pb-10 space-y-8">
-                {stats.metrics.collectionStats.map((item: any, i) => (
+              <CardContent className="px-6 sm:px-10 pb-8 sm:pb-10 space-y-8">
+                {(expandedCollections ? stats.metrics.collectionStats : stats.metrics.collectionStats.slice(0, 5)).map((item: any, i) => (
                   <div key={i} className="space-y-3">
                     <div className="flex justify-between items-center text-[10px] font-black uppercase tracking-widest">
                       <span className="text-muted-foreground">{item.month}</span>
@@ -997,6 +1096,29 @@ export default function DashboardPage() {
                     </div>
                   </div>
                 ))}
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !expandedCollections;
+                    setExpandedCollections(next);
+                    if (next && (stats.metrics.collectionStats?.length || 0) <= 5 && !refreshing) {
+                      handleRefresh();
+                    }
+                  }}
+                  className="w-full pt-2 border-t border-border/60 flex items-center justify-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-muted-foreground hover:text-primary transition-colors min-h-[36px]"
+                >
+                  {expandedCollections ? (
+                    <>
+                      <span>Ocultar meses anteriores</span>
+                      <ChevronUp className="h-3.5 w-3.5" />
+                    </>
+                  ) : (
+                    <>
+                      <span>Ver resto de meses</span>
+                      <ChevronDown className="h-3.5 w-3.5" />
+                    </>
+                  )}
+                </button>
               </CardContent>
             </Card>
           </div>

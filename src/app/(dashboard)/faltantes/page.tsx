@@ -15,8 +15,11 @@ import {
   Layers,
   Printer,
   RotateCcw,
-  ArrowLeftRight
+  ArrowLeftRight,
+  MessageCircle,
+  Trash2
 } from "lucide-react";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -123,6 +126,9 @@ export default function FaltantesPage() {
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [selectedItem, setSelectedItem] = useState<any>(null);
+  const [openNoteRowId, setOpenNoteRowId] = useState<string | null>(null);
+  const [noteDraft, setNoteDraft] = useState<string>("");
+  const [savingNote, setSavingNote] = useState(false);
   const [resForm, setResForm] = useState({
     tipoResolucion: "despacho", // "despacho" | "falla" | "cruce"
     numeroGuia: "",
@@ -256,6 +262,7 @@ export default function FaltantesPage() {
             faltante: cantidadFaltante,
             salidaReferencia,
             productionStatus: lote.productionStatus,
+            notaFaltante: String(lote.notaFaltante || "").trim(),
             entryDateMs: entry.date?.toMillis ? entry.date.toMillis() : (entry.date?.seconds ? entry.date.seconds * 1000 : new Date(entry.entryDate || entry.date || 0).getTime()),
             entryDate: entry.entryDate || (entry.date?.toDate ? entry.date.toDate().toLocaleDateString('es-EC') : 'S/F'),
             loteRaw: lote,
@@ -435,6 +442,43 @@ export default function FaltantesPage() {
       toast({ variant: "destructive", title: "Error al revertir resolución" });
     } finally {
       setProcessing(false);
+    }
+  };
+
+  const handleSaveFaltanteNote = async (item: any, nextNoteRaw: string) => {
+    if (isReadOnly || savingNote) return;
+    const cleanedNote = nextNoteRaw.trim();
+    setSavingNote(true);
+    try {
+      const entryRef = doc(db, "entries", item.parentIngresoId);
+      const updatedLotes = (item.parentEntry?.lotes || []).map((l: any) => {
+        const lid = getVisibleLotName(l);
+        if (lid === item.loteId) {
+          if (!cleanedNote) {
+            const { notaFaltante, ...rest } = l;
+            return rest;
+          }
+          return { ...l, notaFaltante: cleanedNote };
+        }
+        return l;
+      });
+
+      await updateDoc(entryRef, { lotes: updatedLotes, updatedAt: serverTimestamp() });
+
+      setEntries(prev =>
+        prev.map(e => (e.id === item.parentIngresoId ? { ...e, lotes: updatedLotes } : e))
+      );
+      invalidateTabCachePrefix(user?.uid, user?.role, "faltantes:");
+      setOpenNoteRowId(null);
+      toast({
+        title: cleanedNote ? "Nota guardada" : "Nota eliminada",
+        description: cleanedNote ? `Lote ${item.loteId}: "${cleanedNote}"` : `Se quitó la nota del lote ${item.loteId}.`
+      });
+    } catch (e) {
+      console.error("Error guardando nota de faltante:", e);
+      toast({ variant: "destructive", title: "Error al guardar nota" });
+    } finally {
+      setSavingNote(false);
     }
   };
 
@@ -686,7 +730,116 @@ export default function FaltantesPage() {
                     </TableCell>
                     <TableCell className="text-center font-bold print:text-black">{item.originalQuantity}</TableCell>
                     <TableCell className="text-center">
-                      <span className="font-bold text-emerald-600 print:text-black">{item.totalDispatched}</span>
+                      <div className="inline-flex items-center justify-center gap-1.5">
+                        <span className="font-bold text-emerald-600 print:text-black">{item.totalDispatched}</span>
+                        <Popover
+                          open={openNoteRowId === item.id}
+                          onOpenChange={(open) => {
+                            if (open) {
+                              setOpenNoteRowId(item.id);
+                              setNoteDraft(item.notaFaltante || "");
+                            } else {
+                              setOpenNoteRowId(null);
+                            }
+                          }}
+                        >
+                          <PopoverTrigger asChild>
+                            <button
+                              type="button"
+                              title={item.notaFaltante ? `Nota: ${item.notaFaltante}` : "Agregar nota opcional (ej. En percha, Está roto...)"}
+                              className={cn(
+                                "print:hidden inline-flex items-center justify-center h-7 w-7 rounded-full transition-all",
+                                item.notaFaltante
+                                  ? "bg-amber-500/15 text-amber-600 hover:bg-amber-500/25 ring-1 ring-amber-500/40"
+                                  : "text-muted-foreground/45 hover:text-primary hover:bg-primary/10"
+                              )}
+                            >
+                              <MessageCircle className={cn("h-3.5 w-3.5", item.notaFaltante && "fill-amber-500/25")} />
+                            </button>
+                          </PopoverTrigger>
+                          <PopoverContent className="w-72 p-3.5 rounded-2xl bg-card border border-border shadow-2xl space-y-3 z-[120]" align="center">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">
+                                Nota Opcional — Lote {item.loteId}
+                              </span>
+                              {item.notaFaltante && !isReadOnly && (
+                                <button
+                                  type="button"
+                                  disabled={savingNote}
+                                  onClick={() => handleSaveFaltanteNote(item, "")}
+                                  title="Borrar nota"
+                                  className="text-rose-500 hover:text-rose-700 p-1 rounded-lg hover:bg-rose-500/10"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              )}
+                            </div>
+
+                            {!isReadOnly ? (
+                              <>
+                                <div className="flex flex-wrap gap-1.5">
+                                  {["Está en percha", "Está roto", "En reproceso", "Por buscar"].map((preset) => (
+                                    <button
+                                      key={preset}
+                                      type="button"
+                                      onClick={() => setNoteDraft(preset)}
+                                      className={cn(
+                                        "text-[10px] font-bold px-2.5 py-1 rounded-full border transition-colors",
+                                        noteDraft === preset
+                                          ? "bg-primary text-white border-primary"
+                                          : "bg-muted/40 text-muted-foreground border-border hover:bg-muted"
+                                      )}
+                                    >
+                                      {preset}
+                                    </button>
+                                  ))}
+                                </div>
+                                <Input
+                                  value={noteDraft}
+                                  onChange={(e) => setNoteDraft(e.target.value)}
+                                  placeholder="Ej: Está en percha, roto..."
+                                  className="h-9 text-xs font-medium rounded-xl"
+                                  onKeyDown={(e) => {
+                                    if (e.key === "Enter") {
+                                      e.preventDefault();
+                                      handleSaveFaltanteNote(item, noteDraft);
+                                    }
+                                  }}
+                                />
+                                <div className="flex justify-end gap-2">
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="sm"
+                                    onClick={() => setOpenNoteRowId(null)}
+                                    className="h-8 px-3 rounded-lg text-[10px] font-bold uppercase"
+                                  >
+                                    Cerrar
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    disabled={savingNote}
+                                    onClick={() => handleSaveFaltanteNote(item, noteDraft)}
+                                    className="h-8 px-3 rounded-lg text-[10px] font-black uppercase bg-primary text-white"
+                                  >
+                                    {savingNote ? <Loader2 className="h-3 w-3 animate-spin" /> : "Guardar"}
+                                  </Button>
+                                </div>
+                              </>
+                            ) : (
+                              <p className="text-xs font-medium text-foreground">
+                                {item.notaFaltante || "Sin nota registrada."}
+                              </p>
+                            )}
+                          </PopoverContent>
+                        </Popover>
+                      </div>
+                      {item.notaFaltante && (
+                        <div className="text-[10px] font-bold text-amber-700 dark:text-amber-400 mt-0.5 max-w-[140px] mx-auto truncate print:whitespace-normal print:text-black" title={item.notaFaltante}>
+                          {item.notaFaltante}
+                        </div>
+                      )}
                     </TableCell>
                     <TableCell className="text-right">
                       <span className="text-red-500 font-semibold tracking-tighter print:text-black">-{item.faltante}</span>
@@ -814,16 +967,16 @@ export default function FaltantesPage() {
       </div>
 
       <Dialog open={isModalOpen} onOpenChange={setIsModalOpen}>
-        <DialogContent className="max-w-md p-0 rounded-[2.5rem] overflow-hidden border-none shadow-2xl bg-card">
-          <div className="p-8 border-b border-border bg-primary/5">
-            <DialogTitle className="text-2xl font-black uppercase tracking-tight">Resolver Faltante</DialogTitle>
+        <DialogContent className="max-w-md p-0 gap-0 rounded-2xl sm:rounded-[2rem] overflow-hidden border-none shadow-2xl bg-card flex flex-col max-h-[90dvh]">
+          <div className="p-5 sm:p-6 pr-12 border-b border-border bg-primary/5 shrink-0">
+            <DialogTitle className="text-xl sm:text-2xl font-black uppercase tracking-tight">Resolver Faltante</DialogTitle>
             <p className="text-[10px] font-bold text-primary uppercase tracking-widest mt-1">
               {resForm.tipoResolucion === "despacho" && "Generar Guía de Salida Complementaria"}
               {resForm.tipoResolucion === "falla" && "Registro de Merma / Falla de Proceso"}
               {resForm.tipoResolucion === "cruce" && "Compensación con Lote del Mismo Cliente"}
             </p>
           </div>
-          <div className="p-8 space-y-6">
+          <div className="p-5 sm:p-6 space-y-5 flex-1 min-h-0 overflow-y-auto">
             <div className="bg-muted/30 p-5 rounded-2xl border border-border space-y-3">
               <div className="flex justify-between text-[10px] font-black uppercase">
                 <span className="text-muted-foreground">Lote:</span>
@@ -941,23 +1094,23 @@ export default function FaltantesPage() {
                   value={resForm.cantidad} 
                   onChange={e => setResForm({...resForm, cantidad: parseInt(e.target.value) || 0})}
                   max={selectedItem?.faltante}
-                  className="erp-input h-16 text-4xl font-black text-center text-primary" 
+                  className="erp-input h-14 text-3xl font-black text-center text-primary" 
                 />
               </div>
             </div>
-
-            <DialogFooter className="pt-4 gap-3">
-              <Button variant="ghost" onClick={() => setIsModalOpen(false)} className="h-12 px-6 rounded-xl font-bold uppercase text-[10px]">Cancelar</Button>
-              <Button 
-                onClick={handleProcessResolution} 
-                disabled={processing}
-                className="h-12 flex-1 bg-primary hover:bg-primary/90 text-white font-black uppercase tracking-widest rounded-xl shadow-xl shadow-primary/20"
-              >
-                {processing ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4 mr-2" />}
-                Confirmar Resolución
-              </Button>
-            </DialogFooter>
           </div>
+
+          <DialogFooter className="p-4 sm:p-5 border-t border-border bg-muted/20 flex flex-col-reverse sm:flex-row gap-2.5 sm:gap-3 shrink-0">
+            <Button variant="ghost" onClick={() => setIsModalOpen(false)} className="w-full sm:w-auto min-h-[44px] h-11 px-5 rounded-xl font-bold uppercase text-xs">Cancelar</Button>
+            <Button 
+              onClick={handleProcessResolution} 
+              disabled={processing}
+              className="w-full sm:flex-1 min-h-[44px] h-11 px-5 bg-primary hover:bg-primary/90 text-white font-black uppercase tracking-wider text-xs rounded-xl shadow-xl shadow-primary/20"
+            >
+              {processing ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <CheckCircle2 className="h-4 w-4 mr-2 shrink-0" />}
+              Confirmar Resolución
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>
