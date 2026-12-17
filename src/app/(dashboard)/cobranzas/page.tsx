@@ -820,7 +820,9 @@ export default function CobranzasPage() {
                           }}
                           className={cn(
                             "w-full justify-start text-xs font-bold min-h-[40px] h-auto py-2 px-3 rounded-xl text-left whitespace-normal break-words leading-snug",
-                            selectedClientId === c.id ? "bg-primary text-white hover:bg-primary/95" : "hover:bg-muted/50"
+                            selectedClientId === c.id
+                              ? "bg-primary text-white hover:bg-primary/95 hover:text-white"
+                              : "text-foreground hover:bg-muted hover:text-foreground"
                           )}
                         >
                           {c.displayName}

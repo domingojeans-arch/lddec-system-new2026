@@ -1568,7 +1568,9 @@ export default function HistorialPage() {
                           }}
                           className={cn(
                             "w-full justify-start text-xs font-bold h-10 px-4 rounded-xl text-left truncate block",
-                            selectedClientId === c.id ? "bg-primary text-white hover:bg-primary/95" : "hover:bg-muted/50"
+                            selectedClientId === c.id
+                              ? "bg-primary text-white hover:bg-primary/95 hover:text-white"
+                              : "text-foreground hover:bg-muted hover:text-foreground"
                           )}
                         >
                           {c.displayName}
